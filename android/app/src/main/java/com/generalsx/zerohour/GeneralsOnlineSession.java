@@ -53,20 +53,12 @@ final class GeneralsOnlineSession {
     private static final String TAG = "GeneralsOnlineSession";
 
     static final String API_BASE = "https://api.playgenerals.online/env/prod/contract/1/";
-
-    // GeneralsX @bugfix Android port 08/30/2026 Mirrors Network_
-    // UseAlternativeEndpoint() in the native client (GeneralsOnline_Settings.h/
-    // OnlineServices_Init.cpp), which exists specifically because some
-    // players can't reach api.playgenerals.online directly (ISP/DNS-level
-    // filtering is the documented reason for that setting existing at all)
-    // even though the login WEBSITE (www.playgenerals.online, a different
-    // host) works fine for them. The native client only exposes this as a
-    // manual settings toggle; this launcher has no settings screen for it
-    // yet, so postJson() below falls back to it automatically whenever the
-    // primary host doesn't answer.
     static final String API_BASE_ALT = "https://api-ru.playgenerals.online/env/prod/contract/1/";
+    static final String DEFAULT_LOGIN_URL_FMT = "https://www.playgenerals.online/login/?gamecode=%s";
 
     static final String PREFS_NAME = "generalsonline_session";
+    static final String PREF_CUSTOM_API_BASE = "custom_api_base";
+    static final String PREF_CUSTOM_LOGIN_URL = "custom_login_url";
     static final String PREF_SESSION_TOKEN = "session_token";
     static final String PREF_REFRESH_TOKEN = "refresh_token";
     static final String PREF_USER_ID = "user_id";
@@ -181,17 +173,90 @@ final class GeneralsOnlineSession {
     // always worked this way -- its CheckLogin handler parses the body and
     // only ever looks at the status to catch 423 (banned). A response is a
     // transport failure now only when there is no parseable body at all.
+    static String normalizeApiBase(String raw) {
+        if (raw == null) {
+            return "";
+        }
+        String trimmed = raw.trim();
+        if (trimmed.isEmpty()) {
+            return "";
+        }
+        if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) {
+            trimmed = "https://" + trimmed;
+        }
+        return trimmed.endsWith("/") ? trimmed : (trimmed + "/");
+    }
+
+    static String getCustomApiBase(Context ctx) {
+        if (ctx == null) {
+            return "";
+        }
+        return normalizeApiBase(ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(PREF_CUSTOM_API_BASE, ""));
+    }
+
+    static String getCustomLoginUrl(Context ctx) {
+        if (ctx == null) {
+            return "";
+        }
+        String raw = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(PREF_CUSTOM_LOGIN_URL, "");
+        return raw == null ? "" : raw.trim();
+    }
+
+    static boolean hasCustomServer(Context ctx) {
+        return !getCustomApiBase(ctx).isEmpty();
+    }
+
+    static String getApiBase(Context ctx) {
+        String custom = getCustomApiBase(ctx);
+        return custom.isEmpty() ? API_BASE : custom;
+    }
+
+    static String getLoginUrlFormat(Context ctx) {
+        String custom = getCustomLoginUrl(ctx);
+        if (!custom.isEmpty()) {
+            if (!custom.startsWith("http://") && !custom.startsWith("https://")) {
+                custom = "https://" + custom;
+            }
+            if (custom.contains("%s")) {
+                return custom;
+            }
+            return custom.contains("?") ? (custom + "&gamecode=%s") : (custom + "?gamecode=%s");
+        }
+        String customApi = getCustomApiBase(ctx);
+        if (!customApi.isEmpty()) {
+            return customApi + "login/?gamecode=%s";
+        }
+        return DEFAULT_LOGIN_URL_FMT;
+    }
+
+    static void setCustomServer(Context ctx, String apiBase, String loginUrl) {
+        ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putString(PREF_CUSTOM_API_BASE, normalizeApiBase(apiBase))
+            .putString(PREF_CUSTOM_LOGIN_URL, loginUrl == null ? "" : loginUrl.trim())
+            .apply();
+    }
+
     static AuthResult postJson(Context ctx, String endpoint, JSONObject body, String bearerToken) {
         StringBuilder errors = new StringBuilder();
-        AuthResult result = postJsonOnce(ctx, API_BASE, endpoint, body, bearerToken, errors);
+        String primary = getApiBase(ctx);
+        boolean isCustom = hasCustomServer(ctx);
+        AuthResult result = postJsonOnce(ctx, primary, endpoint, body, bearerToken, errors);
         if (result != null) {
             lastNetworkErrorDetail = "";
             return result;
         }
+        if (isCustom) {
+            lastNetworkErrorDetail = errors.toString().trim();
+            Log.w(TAG, "custom API endpoint failed for " + endpoint + ": " + lastNetworkErrorDetail);
+            NetworkTrace.write(ctx, "custom endpoint failed: " + lastNetworkErrorDetail);
+            return null;
+        }
         // Only a genuine transport failure gets here, so the alternate host
         // is now a real second chance rather than a second helping of the
         // same answer.
-        Log.w(TAG, "primary API endpoint (" + API_BASE + ") unreachable; retrying via alternate endpoint");
+        Log.w(TAG, "primary API endpoint (" + primary + ") unreachable; retrying via alternate endpoint");
         NetworkTrace.write(ctx, "primary endpoint failed, trying " + API_BASE_ALT);
         result = postJsonOnce(ctx, API_BASE_ALT, endpoint, body, bearerToken, errors);
         lastNetworkErrorDetail = errors.toString().trim();
@@ -327,8 +392,9 @@ final class GeneralsOnlineSession {
      */
     static String fetchLoginCode(Context ctx) {
         HttpURLConnection conn = null;
+        String base = getApiBase(ctx);
         try {
-            URL url = new URL(API_BASE + "LoginCode");
+            URL url = new URL(base + "LoginCode");
             conn = (HttpURLConnection) url.openConnection();
             conn.setRequestMethod("GET");
             conn.setConnectTimeout(10000);
@@ -338,11 +404,11 @@ final class GeneralsOnlineSession {
             java.io.InputStream in = (status >= 200 && status < 300)
                 ? conn.getInputStream() : conn.getErrorStream();
             String raw = in != null ? readAll(in) : "";
-            NetworkTrace.write(ctx, "GET " + hostOf(API_BASE) + "/LoginCode -> HTTP " + status
+            NetworkTrace.write(ctx, "GET " + hostOf(base) + "/LoginCode -> HTTP " + status
                 + "  " + NetworkTrace.snippet(raw, 200));
 
             if (status < 200 || status >= 300 || raw.isEmpty()) {
-                lastNetworkErrorDetail = hostOf(API_BASE) + ": HTTP " + status
+                lastNetworkErrorDetail = hostOf(base) + ": HTTP " + status
                     + " requesting a login code";
                 return null;
             }
@@ -362,7 +428,7 @@ final class GeneralsOnlineSession {
         } catch (Exception e) {
             NetworkTrace.write(ctx, "GET LoginCode failed: " + e.getClass().getSimpleName()
                 + (e.getMessage() != null ? ": " + e.getMessage() : ""));
-            lastNetworkErrorDetail = hostOf(API_BASE) + ": " + e.getClass().getSimpleName()
+            lastNetworkErrorDetail = hostOf(base) + ": " + e.getClass().getSimpleName()
                 + (e.getMessage() != null ? ": " + e.getMessage() : "");
             return null;
         } finally {
@@ -429,6 +495,10 @@ final class GeneralsOnlineSession {
             // see currentRefreshToken().
             if (result.refreshToken != null && !result.refreshToken.isEmpty()) {
                 w.write("refresh_token=" + result.refreshToken + "\n");
+            }
+            String customApi = getCustomApiBase(ctx);
+            if (!customApi.isEmpty()) {
+                w.write("api_base=" + customApi + "\n");
             }
         } catch (IOException e) {
             // Not fatal: the game will report the connection failure itself.

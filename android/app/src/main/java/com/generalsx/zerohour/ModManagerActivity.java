@@ -205,6 +205,8 @@ public class ModManagerActivity extends Activity {
         LinearLayout actions = UiKit.card(list);
         UiKit.button(actions, UiKit.BTN_TONAL, R.drawable.ic_gzh_download,
             getString(R.string.mods_import_title), this::showImportChoices).setEnabled(!busy);
+        UiKit.button(actions, UiKit.BTN_TONAL, R.drawable.ic_gzh_download,
+            getString(R.string.genlauncher_open_catalog), this::openGenLauncherCatalog).setEnabled(!busy);
         boolean anyOn = false;
         for (ModManager.Mod mod : mods) {
             anyOn |= mod.enabled;
@@ -725,18 +727,208 @@ public class ModManagerActivity extends Activity {
         }
         new AlertDialog.Builder(this).setTitle(R.string.mods_import_title)
             .setItems(new CharSequence[] { getString(R.string.mods_import_folder),
-                getString(R.string.mods_import_file) }, (dialog, which) -> {
+                getString(R.string.mods_import_file),
+                getString(R.string.genlauncher_open_catalog),
+                getString(R.string.genlauncher_direct_url) }, (dialog, which) -> {
                     if (which == 0) {
                         pick(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQUEST_IMPORT_FOLDER);
-                    } else {
+                    } else if (which == 1) {
                         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
                         intent.addCategory(Intent.CATEGORY_OPENABLE);
                         intent.setType("*/*");
                         pick(intent, REQUEST_IMPORT_FILE);
+                    } else if (which == 2) {
+                        openGenLauncherCatalog();
+                    } else {
+                        showDirectUrlDialog();
                     }
                 })
             .setNegativeButton(android.R.string.cancel, null)
             .show();
+    }
+
+    private void openGenLauncherCatalog() {
+        if (busy) {
+            return;
+        }
+        if (ModManager.gameRoot(this) == null) {
+            Toast.makeText(this, R.string.mods_no_game_message, Toast.LENGTH_LONG).show();
+            return;
+        }
+        final String catalogUrl = GenLauncherCatalog.getCatalogUrl(this);
+        AlertDialog loading = new AlertDialog.Builder(this)
+            .setTitle(R.string.genlauncher_catalog_title)
+            .setMessage(getString(R.string.genlauncher_loading, catalogUrl))
+            .setNegativeButton(android.R.string.cancel, null)
+            .show();
+        worker.execute(() -> {
+            try {
+                List<GenLauncherCatalog.Entry> entries = GenLauncherCatalog.fetchCatalog(catalogUrl);
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) {
+                        return;
+                    }
+                    loading.dismiss();
+                    showGenLauncherCatalogDialog(entries, catalogUrl);
+                });
+            } catch (Exception e) {
+                String msg = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) {
+                        return;
+                    }
+                    loading.dismiss();
+                    new AlertDialog.Builder(this)
+                        .setTitle(R.string.genlauncher_catalog_title)
+                        .setMessage(getString(R.string.genlauncher_catalog_error, msg))
+                        .setPositiveButton(R.string.genlauncher_set_url, (d, w) -> showCatalogUrlDialog())
+                        .setNeutralButton(R.string.genlauncher_direct_url, (d, w) -> showDirectUrlDialog())
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .show();
+                });
+            }
+        });
+    }
+
+    private void showGenLauncherCatalogDialog(List<GenLauncherCatalog.Entry> entries, String catalogUrl) {
+        if (entries.isEmpty()) {
+            new AlertDialog.Builder(this)
+                .setTitle(R.string.genlauncher_catalog_title)
+                .setMessage(getString(R.string.genlauncher_catalog_empty, catalogUrl))
+                .setPositiveButton(R.string.genlauncher_set_url, (d, w) -> showCatalogUrlDialog())
+                .setNeutralButton(R.string.genlauncher_direct_url, (d, w) -> showDirectUrlDialog())
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+            return;
+        }
+        CharSequence[] labels = new CharSequence[entries.size()];
+        for (int i = 0; i < entries.size(); i++) {
+            GenLauncherCatalog.Entry e = entries.get(i);
+            labels[i] = e.version.isEmpty() ? e.name : (e.name + " (" + e.version + ")");
+        }
+        new AlertDialog.Builder(this)
+            .setTitle(R.string.genlauncher_catalog_title)
+            .setItems(labels, (d, which) -> {
+                GenLauncherCatalog.Entry chosen = entries.get(which);
+                downloadAndImportMod(chosen.name, chosen.downloadUrl);
+            })
+            .setNeutralButton(R.string.genlauncher_set_url, (d, w) -> showCatalogUrlDialog())
+            .setNegativeButton(android.R.string.cancel, null)
+            .show();
+    }
+
+    private void showCatalogUrlDialog() {
+        EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setText(GenLauncherCatalog.getCatalogUrl(this));
+        input.setHint(R.string.genlauncher_catalog_url_hint);
+        LinearLayout box = new LinearLayout(this);
+        int pad = UiKit.dp(this, 20);
+        box.setPadding(pad, UiKit.dp(this, 8), pad, 0);
+        box.addView(input, new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        new AlertDialog.Builder(this)
+            .setTitle(R.string.genlauncher_set_url)
+            .setView(box)
+            .setPositiveButton(android.R.string.ok, (d, w) -> {
+                GenLauncherCatalog.setCatalogUrl(this, input.getText().toString());
+                openGenLauncherCatalog();
+            })
+            .setNeutralButton(R.string.online_private_server_reset, (d, w) -> {
+                GenLauncherCatalog.setCatalogUrl(this, "");
+                openGenLauncherCatalog();
+            })
+            .setNegativeButton(android.R.string.cancel, null)
+            .show();
+    }
+
+    private void showDirectUrlDialog() {
+        EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setHint("https://.../mod.zip");
+        LinearLayout box = new LinearLayout(this);
+        int pad = UiKit.dp(this, 20);
+        box.setPadding(pad, UiKit.dp(this, 8), pad, 0);
+        box.addView(input, new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        new AlertDialog.Builder(this)
+            .setTitle(R.string.genlauncher_direct_url)
+            .setView(box)
+            .setPositiveButton(android.R.string.ok, (d, w) -> {
+                String url = input.getText().toString().trim();
+                if (!url.startsWith("http://") && !url.startsWith("https://")) {
+                    Toast.makeText(this, R.string.genlauncher_invalid_url, Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                downloadAndImportMod("mod", url);
+            })
+            .setNegativeButton(android.R.string.cancel, null)
+            .show();
+    }
+
+    private void downloadAndImportMod(String name, String url) {
+        busy = true;
+        render();
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        int pad = UiKit.dp(this, 20);
+        body.setPadding(pad, UiKit.dp(this, 8), pad, 0);
+        ProgressBar spinner = new ProgressBar(this);
+        spinner.setIndeterminate(true);
+        body.addView(spinner);
+        TextView message = UiKit.supporting(body, getString(R.string.genlauncher_downloading, name, 0));
+        importProgress = new AlertDialog.Builder(this)
+            .setTitle(R.string.genlauncher_catalog_title)
+            .setView(body)
+            .setNegativeButton(R.string.mods_import_cancel_action, null)
+            .setCancelable(false)
+            .show();
+        importCancellation = new ModImportService.CancellationSignal();
+        final ModImportService.CancellationSignal cancellation = importCancellation;
+        importProgress.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v -> {
+            cancellation.cancel();
+            if (importThread != null) {
+                importThread.interrupt();
+            }
+            message.setText(R.string.mods_import_cancelling);
+            v.setEnabled(false);
+        });
+        importThread = new Thread(() -> {
+            File downloaded = null;
+            try {
+                downloaded = GenLauncherCatalog.downloadArchive(this, url, name, cancellation,
+                    (pct, done, total) -> runOnUiThread(() -> {
+                        if (pct >= 0) {
+                            message.setText(getString(R.string.genlauncher_downloading, name, pct));
+                        } else {
+                            message.setText(getString(R.string.genlauncher_downloading_size,
+                                name, humanBytes(done)));
+                        }
+                    }));
+                Uri uri = Uri.fromFile(downloaded);
+                runOnUiThread(() -> {
+                    if (importProgress != null) {
+                        importProgress.dismiss();
+                        importProgress = null;
+                    }
+                    importThread = null;
+                    busy = false;
+                    beginImport(uri, false);
+                });
+            } catch (ModImportService.ImportCancelledException e) {
+                if (downloaded != null) {
+                    downloaded.delete();
+                }
+                runOnUiThread(() -> finishImport(null, getString(R.string.mods_import_cancelled)));
+            } catch (Exception e) {
+                if (downloaded != null) {
+                    downloaded.delete();
+                }
+                String detail = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+                runOnUiThread(() -> finishImport(null, getString(R.string.mods_import_failed_message, detail)));
+            }
+        }, "GeneralsX-GenLauncherDL");
+        importThread.start();
     }
 
     private void pick(Intent intent, int request) {

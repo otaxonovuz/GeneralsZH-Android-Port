@@ -101,6 +101,7 @@ public class GeneralsOnlineActivity extends Activity {
     private TextView crossPlayHzChip;
 
     private TextView statusText;
+    private TextView privateServerStatus;
     private MaterialButton signInButton;
     private MaterialButton signOutButton;
 
@@ -196,6 +197,8 @@ public class GeneralsOnlineActivity extends Activity {
         UiKit.supporting(stepsCard, getString(R.string.online_signin_help));
         signInButton = UiKit.button(stepsCard, UiKit.BTN_PRIMARY, R.drawable.ic_gzh_account,
             getString(R.string.online_button_sign_in), this::onSignIn);
+
+        buildPrivateServerCard(page);
 
         // GeneralsX @feature Android port 13/09/2026 The online data comes before
         // the cross-play toggle because it gates it: without the community patch
@@ -735,7 +738,7 @@ public class GeneralsOnlineActivity extends Activity {
             return;
         }
 
-        String url = String.format(LOGIN_URL_FMT, code);
+        String url = String.format(GeneralsOnlineSession.getLoginUrlFormat(this), code);
         NetworkTrace.write(this, "server issued a login code (" + code.length()
             + " chars); opening browser");
         try {
@@ -913,8 +916,75 @@ public class GeneralsOnlineActivity extends Activity {
             signOutButton.setEnabled(false);
         }
 
+        refreshPrivateServerStatus();
         refreshDataPackCard();
         maybePromptForDataPacks();
+    }
+
+    private void buildPrivateServerCard(LinearLayout page) {
+        LinearLayout card = UiKit.card(page);
+        UiKit.sectionHeader(card, R.drawable.ic_gzh_sliders,
+            getString(R.string.online_private_server_title), false);
+        UiKit.supporting(card, getString(R.string.online_private_server_help));
+        privateServerStatus = UiKit.body(card, null);
+        privateServerStatus.setTextIsSelectable(true);
+        UiKit.button(card, UiKit.BTN_TONAL, R.drawable.ic_gzh_sliders,
+            getString(R.string.online_private_server_button), this::showPrivateServerDialog);
+        refreshPrivateServerStatus();
+    }
+
+    private void refreshPrivateServerStatus() {
+        if (privateServerStatus == null) {
+            return;
+        }
+        String customApi = GeneralsOnlineSession.getCustomApiBase(this);
+        if (customApi.isEmpty()) {
+            privateServerStatus.setText(getString(R.string.online_private_server_default,
+                GeneralsOnlineSession.API_BASE));
+        } else {
+            privateServerStatus.setText(getString(R.string.online_private_server_custom,
+                customApi));
+        }
+    }
+
+    private void showPrivateServerDialog() {
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        int pad = UiKit.dp(this, 20);
+        body.setPadding(pad, UiKit.dp(this, 8), pad, 0);
+
+        android.widget.EditText apiInput = new android.widget.EditText(this);
+        apiInput.setSingleLine(true);
+        apiInput.setHint(getString(R.string.online_private_server_api_hint));
+        apiInput.setText(GeneralsOnlineSession.getCustomApiBase(this));
+        body.addView(apiInput);
+
+        android.widget.EditText loginInput = new android.widget.EditText(this);
+        loginInput.setSingleLine(true);
+        loginInput.setHint(getString(R.string.online_private_server_login_hint));
+        loginInput.setText(GeneralsOnlineSession.getCustomLoginUrl(this));
+        body.addView(loginInput);
+
+        new android.app.AlertDialog.Builder(this)
+            .setTitle(R.string.online_private_server_title)
+            .setView(body)
+            .setPositiveButton(android.R.string.ok, (d, w) -> {
+                String api = apiInput.getText().toString().trim();
+                String login = loginInput.getText().toString().trim();
+                GeneralsOnlineSession.setCustomServer(this, api, login);
+                refreshPrivateServerStatus();
+                Toast.makeText(this, api.isEmpty()
+                    ? R.string.online_private_server_reset_toast
+                    : R.string.online_private_server_saved_toast, Toast.LENGTH_SHORT).show();
+            })
+            .setNeutralButton(R.string.online_private_server_reset, (d, w) -> {
+                GeneralsOnlineSession.setCustomServer(this, "", "");
+                refreshPrivateServerStatus();
+                Toast.makeText(this, R.string.online_private_server_reset_toast,
+                    Toast.LENGTH_SHORT).show();
+            })
+            .setNegativeButton(android.R.string.cancel, null)
+            .show();
     }
 
     // Static helper so other screens (SetupActivity) can show a one-line

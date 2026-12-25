@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="setup_language_help">Sozlamalar ilovasi, log ko\'ruvchi va papka tanlagich tilini o\'zgartiradi.</string>
+    <string name="setup_language_status">Til: %1$s</string>
+    <string name="setup_language_dialog_title">Tilni tanlang</string>
+    <string name="setup_language_system_default">Tizim tili</string>
+    <string name="setup_button_online_account">GeneralsOnline akkaunti</string>
+    <string name="setup_online_signed_in">%1$s sifatida kirilgan.</string>
+    <string name="setup_online_signed_out">Kirilmagan — online o\'yin uchun kerak.</string>
+
+    <string name="online_window_title">GeneralsOnline akkaunti</string>
+    <string name="online_subtitle">Online o\'yin uchun kirish (playgenerals.online / shaxsiy server)</string>
+    <string name="online_button_sign_in">Kirish</string>
+    <string name="online_button_sign_out">Chiqish</string>
+    <string name="online_card_sign_in">Kirish</string>
+    <string name="online_signin_help">Kirish tugmasini bosing. Brauzer ochilib, bir martalik kod bilan tizimga kiradi. Steam, Discord yoki GameReplays ni tanlab, ilovaga qayting.</string>
+    <string name="online_status_signing_in">Kirilmoqda…</string>
+    <string name="online_status_continue_browser">Brauzerda davom eting — tugatgach ilovaga qayting.</string>
+    <string name="online_status_network_error">Tarmoq xatosi — internet yoki server URL manzilini tekshiring.</string>
+    <string name="online_status_requesting_code">Serverdan kirish kodi so\'ralmoqda…</string>
+    <string name="online_status_no_login_code">Server kirish kodi bermadi. Internetni yoki shaxsiy server API manzilini tekshiring.</string>
+    <string name="online_status_signed_in_as">%1$s sifatida kirilgan.</string>
+    <string name="online_status_not_signed_in">Kirilmagan.</string>
+    <string name="online_status_timed_out">Kutish vaqti tugadi — qayta urinib ko\'ring.</string>
+    <string name="online_toast_signed_in_as">%1$s sifatida kirildi</string>
+    <string name="online_toast_signed_out">Chiqildi.</string>
+
+    <string name="online_private_server_title">Shaxsiy server API</string>
+    <string name="online_private_server_help">Ixtiyoriy: o\'zingizning yoki boshqa GeneralsOnline-mos server API manzilini kiriting. Standart server uchun bo\'sh qoldiring.</string>
+    <string name="online_private_server_button">Server URL sozlash</string>
+    <string name="online_private_server_default">Standart API ishlatilmoqda:\n%1$s</string>
+    <string name="online_private_server_custom">Shaxsiy API ishlatilmoqda:\n%1$s</string>
+    <string name="online_private_server_api_hint">API manzili (https://api.example.com/...)</string>
+    <string name="online_private_server_login_hint">Login URL (ixtiyoriy, kod uchun %s)</string>
+    <string name="online_private_server_reset">Standartga qaytarish</string>
+    <string name="online_private_server_saved_toast">Shaxsiy server API saqlandi</string>
+    <string name="online_private_server_reset_toast">Standart server API qaytarildi</string>
+
+    <string name="mods_title">Modlar</string>
+    <string name="mods_import_title">Mod qo\'shish</string>
+    <string name="mods_import_folder">Papka tanlash</string>
+    <string name="mods_import_file">.BIG / .ZIP tanlash</string>
+    <string name="mods_import_working_title">Mod o\'rnatilmoqda</string>
+    <string name="mods_import_working_message">Tanlangan mod nusxalanmoqda va tekshirilmoqda.</string>
+    <string name="mods_import_cancel_action">Bekor qilish</string>
+    <string name="mods_import_cancelled">O\'rnatish bekor qilindi.</string>
+    <string name="mods_import_cancelling">Xavfsiz bekor qilinmoqda…</string>
+    <string name="mods_import_done_title">Mod o\'rnatildi</string>
+    <string name="mods_import_failed_title">Xatolik yuz berdi</string>
+    <string name="mods_import_activate">Yoqish</string>
+    <string name="mods_import_later">Keyinroq</string>
+
+    <string name="genlauncher_open_catalog">GenLauncher mod katalogi</string>
+    <string name="genlauncher_catalog_title">GenLauncher katalogi</string>
+    <string name="genlauncher_direct_url">URL orqali yuklab olish (.ZIP / .BIG)</string>
+    <string name="genlauncher_loading">Katalog yuklanmoqda:\n%1$s</string>
+    <string name="genlauncher_catalog_error">Katalogni yuklab bo\'lmadi:\n%1$s</string>
+    <string name="genlauncher_catalog_empty">Yuklab olinadigan mod topilmadi:\n%1$s</string>
+    <string name="genlauncher_set_url">Katalog URL o\'zgartirish</string>
+    <string name="genlauncher_catalog_url_hint">Katalog JSON yoki YAML havolasi</string>
+    <string name="genlauncher_invalid_url">To\'g\'ri http:// yoki https:// havola kiriting</string>
+    <string name="genlauncher_downloading">%1$s yuklanmoqda… %2$d%%</string>
+    <string name="genlauncher_downloading_size">%1$s yuklanmoqda… %2$s</string>
+</resources>
