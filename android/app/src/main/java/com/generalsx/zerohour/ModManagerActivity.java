@@ -810,9 +810,71 @@ public class ModManagerActivity extends Activity {
             .setTitle(R.string.genlauncher_catalog_title)
             .setItems(labels, (d, which) -> {
                 GenLauncherCatalog.Entry chosen = entries.get(which);
-                downloadAndImportMod(chosen.name, chosen.downloadUrl);
+                if (!chosen.downloadUrl.isEmpty()) {
+                    handleGenLauncherEntry(chosen);
+                } else if (!chosen.manifestUrl.isEmpty()) {
+                    resolveAndHandleMod(chosen);
+                }
             })
             .setNeutralButton(R.string.genlauncher_set_url, (d, w) -> showCatalogUrlDialog())
+            .setNegativeButton(android.R.string.cancel, null)
+            .show();
+    }
+
+    private void resolveAndHandleMod(GenLauncherCatalog.Entry entry) {
+        AlertDialog loading = new AlertDialog.Builder(this)
+            .setTitle(entry.name)
+            .setMessage(getString(R.string.genlauncher_loading, entry.manifestUrl))
+            .setNegativeButton(android.R.string.cancel, null)
+            .show();
+        worker.execute(() -> {
+            try {
+                GenLauncherCatalog.Entry resolved = GenLauncherCatalog.resolveManifest(entry);
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) {
+                        return;
+                    }
+                    loading.dismiss();
+                    handleGenLauncherEntry(resolved);
+                });
+            } catch (Exception e) {
+                String msg = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) {
+                        return;
+                    }
+                    loading.dismiss();
+                    Toast.makeText(this, getString(R.string.genlauncher_catalog_error, msg),
+                        Toast.LENGTH_LONG).show();
+                });
+            }
+        });
+    }
+
+    private void handleGenLauncherEntry(GenLauncherCatalog.Entry entry) {
+        String url = entry.downloadUrl;
+        if (!url.isEmpty() && GenLauncherCatalog.isDirectArchiveUrl(url)) {
+            downloadAndImportMod(entry.name, url);
+            return;
+        }
+        String fallbackUrl = !url.isEmpty() ? url : entry.modDbUrl;
+        StringBuilder msg = new StringBuilder();
+        if (!entry.version.isEmpty()) {
+            msg.append("v").append(entry.version).append("\n\n");
+        }
+        msg.append(!fallbackUrl.isEmpty() ? fallbackUrl : entry.manifestUrl);
+        new AlertDialog.Builder(this)
+            .setTitle(entry.name)
+            .setMessage(msg.toString())
+            .setPositiveButton(android.R.string.ok, (d, w) -> {
+                if (!fallbackUrl.isEmpty()) {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(fallbackUrl)));
+                    } catch (Exception e) {
+                        Toast.makeText(this, fallbackUrl, Toast.LENGTH_LONG).show();
+                    }
+                }
+            })
             .setNegativeButton(android.R.string.cancel, null)
             .show();
     }

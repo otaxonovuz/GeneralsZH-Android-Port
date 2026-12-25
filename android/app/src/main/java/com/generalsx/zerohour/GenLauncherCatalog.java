@@ -27,27 +27,33 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * GenLauncher-style online mod catalog client and downloader.
  *
- * Reads a configurable catalog URL (JSON array / {"mods":[...]} OR GenLauncher-style YAML
- * entries) and downloads the chosen .zip/.big archive into cache so ModImportService can
- * validate and install it safely.
+ * Supports:
+ * 1) Real GenLauncher catalog YAML (ReposModificationDataZH4.yaml): lists ModName + ModLink
+ *    manifest YAML, which is resolved on tap via resolveManifest() to get Version &
+ *    SimpleDownloadLink / ModDBLink.
+ * 2) Direct JSON catalogs (array or {"mods":[...]}) with name + download URL.
+ * 3) Direct .zip / .big / .gib URLs.
  */
 final class GenLauncherCatalog {
 
     static final String PREFS_NAME = "generalszh_setup";
     static final String PREF_CATALOG_URL = "genlauncher_catalog_url";
     static final String DEFAULT_CATALOG_URL =
-        "https://raw.githubusercontent.com/p0ls3r/GenLauncherModsData/main/Repos/Mods.yaml";
+        "https://raw.githubusercontent.com/p0ls3r/GenLauncherModsData/master/ReposModificationDataZH4.yaml";
 
     static final class Entry {
         String name = "";
         String version = "";
         String description = "";
         String author = "";
+        String manifestUrl = "";
         String downloadUrl = "";
+        String modDbUrl = "";
         String game = "zh";
     }
 
@@ -82,6 +88,74 @@ final class GenLauncherCatalog {
         return parseYaml(trimmed);
     }
 
+    /**
+     * Resolves a GenLauncher per-mod manifest YAML (ModLink) to fill version,
+     * SimpleDownloadLink, and ModDBLink.
+     */
+    static Entry resolveManifest(Entry entry) throws IOException {
+        if (entry == null || entry.manifestUrl == null || entry.manifestUrl.isEmpty()) {
+            return entry;
+        }
+        String raw = downloadText(entry.manifestUrl);
+        Entry resolved = new Entry();
+        resolved.name = entry.name;
+        resolved.manifestUrl = entry.manifestUrl;
+        resolved.game = entry.game;
+        for (String line : raw.split("\\r?\\n")) {
+            String t = line.trim();
+            if (t.isEmpty() || t.startsWith("#")) {
+                continue;
+            }
+            int colon = t.indexOf(':');
+            if (colon <= 0) {
+                continue;
+            }
+            String key = t.substring(0, colon).trim().toLowerCase(Locale.ROOT);
+            String val = stripQuotes(t.substring(colon + 1).trim());
+            switch (key) {
+                case "name":
+                    if (!val.isEmpty()) {
+                        resolved.name = val;
+                    }
+                    break;
+                case "version":
+                    resolved.version = val;
+                    break;
+                case "simpledownloadlink":
+                case "downloadlink":
+                case "download_url":
+                case "downloadurl":
+                case "url":
+                    if (val.startsWith("http://") || val.startsWith("https://")) {
+                        if (resolved.downloadUrl.isEmpty() || key.equals("simpledownloadlink")) {
+                            resolved.downloadUrl = val;
+                        }
+                    }
+                    break;
+                case "moddblink":
+                    if (val.startsWith("http://") || val.startsWith("https://")) {
+                        resolved.modDbUrl = val;
+                    }
+                    break;
+                default:
+                    break;
+            }
+        }
+        return resolved;
+    }
+
+    static boolean isDirectArchiveUrl(String urlStr) {
+        if (urlStr == null || urlStr.isEmpty()) {
+            return false;
+        }
+        try {
+            String path = new URL(urlStr).getPath().toLowerCase(Locale.ROOT);
+            return path.endsWith(".zip") || path.endsWith(".big") || path.endsWith(".gib");
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     static File downloadArchive(Context ctx, String urlStr, String fallbackName,
                                 ModImportService.CancellationSignal cancel,
                                 ProgressCallback progress) throws IOException {
@@ -101,7 +175,8 @@ final class GenLauncherCatalog {
 
             long total = conn.getContentLengthLong();
             String fileName = pickFileName(urlStr, fallbackName);
-            File out = new File(ctx.getCacheDir(), "genlauncher_" + System.currentTimeMillis() + "_" + fileName);
+            File out = new File(ctx.getCacheDir(),
+                "genlauncher_" + System.currentTimeMillis() + "_" + fileName);
 
             try (InputStream in = new BufferedInputStream(conn.getInputStream());
                  FileOutputStream fos = new FileOutputStream(out)) {
@@ -143,8 +218,9 @@ final class GenLauncherCatalog {
             }
         } catch (Exception ignored) {
         }
-        if (candidate.isEmpty() || (!candidate.endsWith(".zip") && !candidate.endsWith(".big")
-                && !candidate.endsWith(".gib"))) {
+        String lower = candidate.toLowerCase(Locale.ROOT);
+        if (candidate.isEmpty() || (!lower.endsWith(".zip") && !lower.endsWith(".big")
+                && !lower.endsWith(".gib"))) {
             String safe = (fallbackName == null || fallbackName.trim().isEmpty())
                 ? "mod" : fallbackName.trim().replaceAll("[^A-Za-z0-9._-]", "_");
             candidate = safe + ".zip";
@@ -210,10 +286,11 @@ final class GenLauncherCatalog {
                 e.version = obj.optString("version", "").trim();
                 e.description = obj.optString("description", "").trim();
                 e.author = obj.optString("author", "").trim();
+                e.manifestUrl = obj.optString("manifestUrl", obj.optString("ModLink", "")).trim();
                 e.downloadUrl = obj.optString("url", obj.optString("downloadUrl",
                     obj.optString("download_url", obj.optString("SimpleDownloadLink", "")))).trim();
                 e.game = obj.optString("game", "zh").trim();
-                if (!e.name.isEmpty() && !e.downloadUrl.isEmpty()) {
+                if (!e.name.isEmpty() && (!e.downloadUrl.isEmpty() || !e.manifestUrl.isEmpty())) {
                     result.add(e);
                 }
             }
@@ -224,8 +301,8 @@ final class GenLauncherCatalog {
     }
 
     /**
-     * Lightweight parser for GenLauncher YAML catalogs (supports list items with Name, Version,
-     * SimpleDownloadLink / DownloadLink / Url, Description, Author).
+     * Parses both real GenLauncher ReposModificationDataZH*.yaml (ModName + ModLink)
+     * and flat per-mod YAML lists (Name + SimpleDownloadLink / Url).
      */
     private static List<Entry> parseYaml(String raw) {
         List<Entry> result = new ArrayList<>();
@@ -236,27 +313,40 @@ final class GenLauncherCatalog {
             if (t.isEmpty() || t.startsWith("#")) {
                 continue;
             }
-            boolean isNewItem = t.startsWith("- ");
-            if (isNewItem) {
-                if (current != null && !current.name.isEmpty() && !current.downloadUrl.isEmpty()) {
+            if (t.startsWith("- ")) {
+                String rest = t.substring(2).trim();
+                // Ignore list items inside ModPatches/ModAddons (bare URLs).
+                if (rest.startsWith("http://") || rest.startsWith("https://")) {
+                    continue;
+                }
+                if (current != null && !current.name.isEmpty()
+                        && (!current.downloadUrl.isEmpty() || !current.manifestUrl.isEmpty())) {
                     result.add(current);
                 }
                 current = new Entry();
-                t = t.substring(2).trim();
+                t = rest;
             }
             if (current == null) {
-                current = new Entry();
+                continue;
             }
             int colon = t.indexOf(':');
             if (colon <= 0) {
                 continue;
             }
-            String key = t.substring(0, colon).trim().toLowerCase(java.util.Locale.ROOT);
+            String key = t.substring(0, colon).trim().toLowerCase(Locale.ROOT);
             String val = stripQuotes(t.substring(colon + 1).trim());
             switch (key) {
+                case "modname":
                 case "name":
                 case "title":
-                    current.name = val;
+                    if (current.name.isEmpty() || key.equals("modname")) {
+                        current.name = val;
+                    }
+                    break;
+                case "modlink":
+                    if (val.startsWith("http://") || val.startsWith("https://")) {
+                        current.manifestUrl = val;
+                    }
                     break;
                 case "version":
                     current.version = val;
@@ -273,11 +363,15 @@ final class GenLauncherCatalog {
                 case "download_url":
                 case "downloadurl":
                 case "url":
-                case "s3hostlink":
                     if (val.startsWith("http://") || val.startsWith("https://")) {
                         if (current.downloadUrl.isEmpty() || key.equals("simpledownloadlink")) {
                             current.downloadUrl = val;
                         }
+                    }
+                    break;
+                case "moddblink":
+                    if (val.startsWith("http://") || val.startsWith("https://")) {
+                        current.modDbUrl = val;
                     }
                     break;
                 case "game":
@@ -287,7 +381,8 @@ final class GenLauncherCatalog {
                     break;
             }
         }
-        if (current != null && !current.name.isEmpty() && !current.downloadUrl.isEmpty()) {
+        if (current != null && !current.name.isEmpty()
+                && (!current.downloadUrl.isEmpty() || !current.manifestUrl.isEmpty())) {
             result.add(current);
         }
         return result;
