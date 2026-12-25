@@ -35,6 +35,7 @@ namespace
 		std::string macAddr;
 		std::string volSerial;
 		std::string refreshToken;
+		std::string apiBase;
 	};
 
 	// Mirrors SDL3Main.cpp's gamedata_path.txt reader: the Android launcher
@@ -88,6 +89,7 @@ namespace
 			else if (strcmp(key, "mac_addr") == 0) outSession.macAddr = value;
 			else if (strcmp(key, "vol_serial") == 0) outSession.volSerial = value;
 			else if (strcmp(key, "refresh_token") == 0) outSession.refreshToken = value;
+			else if (strcmp(key, "api_base") == 0) outSession.apiBase = value;
 		}
 		fclose(f);
 
@@ -255,6 +257,22 @@ bool GeneralsOnline_StoreRenewedSession(const std::string& sessionToken, const s
 	(void)sessionToken;
 	(void)refreshToken;
 	return false;
+#endif
+}
+
+std::string GeneralsOnline_GetCustomAPIBase()
+{
+#if defined(__ANDROID__)
+	AndroidSession session;
+	ReadAndroidSession(session);
+	std::string base = session.apiBase;
+	if (!base.empty() && base.back() != '/')
+	{
+		base.push_back('/');
+	}
+	return base;
+#else
+	return {};
 #endif
 }
 

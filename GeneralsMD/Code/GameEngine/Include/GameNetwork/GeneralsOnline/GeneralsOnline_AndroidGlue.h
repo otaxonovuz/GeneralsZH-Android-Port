@@ -42,3 +42,7 @@ bool GeneralsOnline_ReadStoredRefreshToken(std::string& outRefreshToken);
 
 // Writes a renewed session into the marker file (session_token and refresh_token), atomically.
 bool GeneralsOnline_StoreRenewedSession(const std::string& sessionToken, const std::string& refreshToken);
+
+// Returns the custom private server API base URL from generalsonline_session.txt (with trailing '/'),
+// or empty string when using the default playgenerals.online service.
+std::string GeneralsOnline_GetCustomAPIBase();

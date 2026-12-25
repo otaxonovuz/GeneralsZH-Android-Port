@@ -1,4 +1,5 @@
 #include "GameNetwork/GeneralsOnline/NGMP_interfaces.h"
+#include "GameNetwork/GeneralsOnline/GeneralsOnline_AndroidGlue.h"
 #include "GameNetwork/GeneralsOnline/HTTP/HTTPManager.h"
 #include "GameNetwork/GeneralsOnline/json.hpp"
 #include "GameClient/MessageBox.h"
@@ -324,6 +325,11 @@ NGMP_OnlineServicesManager::NGMP_OnlineServicesManager()
 
 std::string NGMP_OnlineServicesManager::GetAPIEndpoint(const char* szEndpoint)
 {
+	std::string customBase = GeneralsOnline_GetCustomAPIBase();
+	if (!customBase.empty())
+	{
+		return std::format("{}{}", customBase, szEndpoint);
+	}
 	if (g_Environment == EEnvironment::DEV)
 	{
 		return std::format("https://localhost:9000/env/dev/contract/1/{}", szEndpoint);
@@ -900,7 +906,10 @@ void NGMP_OnlineServicesManager::OnLogin(ELoginResult loginResult, const char* s
 		m_pWebSocket = std::make_shared<WebSocket>();
 
 		// TODO_NGMP: This should come from the service, if the service was russia-aware
-		std::string strWebsocketAddr = NGMP_OnlineServicesManager::Settings.Network_UseAlternativeEndpoint() ? "wss://api-ru.playgenerals.online/ws" : std::string(szWSAddr);
+		std::string customBase = GeneralsOnline_GetCustomAPIBase();
+		std::string strWebsocketAddr = (!customBase.empty() || !NGMP_OnlineServicesManager::Settings.Network_UseAlternativeEndpoint())
+			? std::string(szWSAddr)
+			: std::string("wss://api-ru.playgenerals.online/ws");
 
         m_pWebSocket->Connect(strWebsocketAddr.c_str(), false, [=]()
             {
