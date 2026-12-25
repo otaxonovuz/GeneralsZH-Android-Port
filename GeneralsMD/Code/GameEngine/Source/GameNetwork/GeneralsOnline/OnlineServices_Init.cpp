@@ -127,6 +127,24 @@ void NGMP_OnlineServicesManager::GetAndParseServiceConfig(std::function<void(voi
 				{
 					nlohmann::json jsonObject = nlohmann::json::parse(strBody);
 					m_ServiceConfig = jsonObject.get<ServiceConfig>();
+					auto readServerList = [&](const char* key) -> std::string {
+						if (!jsonObject.contains(key)) return "";
+						const auto& v = jsonObject[key];
+						if (v.is_string()) return v.get<std::string>();
+						if (v.is_array()) {
+							std::string joined;
+							for (const auto& item : v) {
+								if (item.is_string()) {
+									if (!joined.empty()) joined += ",";
+									joined += item.get<std::string>();
+								}
+							}
+							return joined;
+						}
+						return "";
+					};
+					m_ServiceConfig.custom_stun_servers = readServerList("stun_servers");
+					m_ServiceConfig.custom_turn_servers = readServerList("turn_servers");
 				}
 				else
 				{
