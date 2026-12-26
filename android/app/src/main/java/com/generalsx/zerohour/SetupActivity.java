@@ -243,7 +243,7 @@ public class SetupActivity extends Activity {
         if ("generalszh".equalsIgnoreCase(data.getScheme()) && "server".equalsIgnoreCase(data.getHost())) {
             String url = data.getQueryParameter("url");
             if (url != null && !url.trim().isEmpty()) {
-                GeneralsOnlineSession.setCustomApiBase(this, url.trim());
+                GeneralsOnlineSession.setCustomServer(this, url.trim(), "");
                 Toast.makeText(this, "Server sozlandi: " + url.trim(), Toast.LENGTH_LONG).show();
                 refreshGeneralsOnlineStatus();
             }
@@ -2784,7 +2784,7 @@ public class SetupActivity extends Activity {
                 i.putExtra("auto_sign_in", true);
                 startActivity(i);
             });
-        onlineSignOutQuickButton = UiKit.button(content, UiKit.BTN_OUTLINED, R.drawable.ic_gzh_account,
+        onlineSignOutQuickButton = UiKit.button(content, UiKit.BTN_OUTLINE, R.drawable.ic_gzh_account,
             getString(R.string.online_button_sign_out), () -> {
                 GeneralsOnlineSession.clearSession(this);
                 refreshGeneralsOnlineStatus();
