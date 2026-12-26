@@ -155,8 +155,8 @@
     <string name="setup_switch_dxvk_verbose_log_desc">O\'yin grafik drayver bilan qanday ishlashi haqida qo\'shimcha boshlang\'ich ma\'lumot yozadi (ekran formati va kelishilgan sozlamalar). Qurilmangizga xos grafik nuqsonni aniqlash so\'ralganda yoqing. (dxvk_verbose_log.txt)</string>
 
     <!-- SetupActivity: Online Multiplayer card -->
-    <string name="setup_card_online">Onlayn ko\'p o\'yinchi</string>
-    <string name="setup_button_online_account">GeneralsOnline akkaunti</string>
+    <string name="setup_card_online">Onlayn</string>
+    <string name="setup_button_online_account">Online uchun sozlamalar</string>
     <string name="setup_online_signed_in">%1$s sifatida kirilgan.</string>
     <string name="setup_online_signed_out">Kirilmagan — onlayn o\'yin uchun kerak.</string>
 
@@ -222,7 +222,7 @@
     <string name="logviewer_elided_notice">\n...(bu yerda %1$d ta belgi tushirib qoldirildi; yuqoridagi seans boshi va quyidagi eng so\'nggi chiqish saqlandi)...\n\n</string>
 
     <!-- GeneralsOnlineActivity -->
-    <string name="online_window_title">GeneralsOnline akkaunti</string>
+    <string name="online_window_title">Online uchun sozlamalar</string>
     <string name="online_subtitle">Onlayn o\'yin uchun kirish (playgenerals.online / shaxsiy server)</string>
     <string name="online_button_sign_out">Chiqish</string>
     <string name="online_card_sign_in">Kirish</string>

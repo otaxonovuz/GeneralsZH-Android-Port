@@ -224,7 +224,30 @@ public class SetupActivity extends Activity {
             buildFallbackUi(t);
         }
         moveOffVulkanOnce();
+        handleDeepLink(getIntent());
         maybeShowSupportPopup();
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleDeepLink(intent);
+    }
+
+    private void handleDeepLink(Intent intent) {
+        if (intent == null || intent.getData() == null) {
+            return;
+        }
+        android.net.Uri data = intent.getData();
+        if ("generalszh".equalsIgnoreCase(data.getScheme()) && "server".equalsIgnoreCase(data.getHost())) {
+            String url = data.getQueryParameter("url");
+            if (url != null && !url.trim().isEmpty()) {
+                GeneralsOnlineSession.setCustomApiBase(this, url.trim());
+                Toast.makeText(this, "Server sozlandi: " + url.trim(), Toast.LENGTH_LONG).show();
+                refreshGeneralsOnlineStatus();
+            }
+        }
     }
 
     @Override
@@ -727,12 +750,21 @@ public class SetupActivity extends Activity {
         UiKit.chip(about, R.drawable.ic_gzh_check, versionLabel(),
             R.color.gzh_primary, R.color.gzh_surface_container_high);
 
-        buildSupportSection(page);
-
         LinearLayout help = UiKit.card(page);
         UiKit.sectionHeader(help, R.drawable.ic_gzh_doc,
             getString(R.string.setup_card_how_it_works), false);
         UiKit.supporting(help, getString(R.string.setup_how_it_works_body));
+
+        LinearLayout community = UiKit.card(page);
+        UiKit.sectionHeader(community, R.drawable.ic_gzh_globe,
+            "Uzbek C&C Generals jamiyati", false);
+        UiKit.supporting(community, "Yetakchi: Jamoladdin Otaxonov");
+        UiKit.listRow(community, R.drawable.ic_gzh_account,
+            "Telegram", "@otaxonovuz",
+            () -> startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://t.me/otaxonovuz"))));
+        UiKit.listRow(community, R.drawable.ic_gzh_globe,
+            "Botimiz", "@GenerallarBot",
+            () -> startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://t.me/GenerallarBot"))));
     }
 
     // GeneralsX @feature Android port 03/10/2026 README "Support the project", in the launcher.
@@ -2736,6 +2768,8 @@ public class SetupActivity extends Activity {
     // account status -- the actual sign-in flow lives in GeneralsOnlineActivity,
     // this is just a status line + entry point.
     private TextView onlineStatusView;
+    private android.view.View onlineSignInQuickButton;
+    private android.view.View onlineSignOutQuickButton;
 
     private void buildGeneralsOnlineSection(LinearLayout root) {
         LinearLayout content = UiKit.card(root);
@@ -2744,20 +2778,22 @@ public class SetupActivity extends Activity {
 
         onlineStatusView = UiKit.supporting(content, null);
 
-        // GeneralsX @feature Android port 27/09/2026 The service refuses a join between lobbies
-        // whose anti-cheat differs (anticheat_id, JoinLobbyResult_AnticheatMismatch), and this
-        // client has none. A PC player running GeneralsOnline AntiCheat or Easy Anti-Cheat is
-        // therefore unreachable from a phone until they turn it off -- say so up front instead
-        // of leaving players to discover it as a failed join.
-        // GeneralsX @tweak Android port 18/10/2026 Only about playing with PC players, so only while
-        // cross-play is on (pc_crossplay in the signed settings; off since 18/10/2026).
-        if (UpdateManager.featureEnabled(this, "pc_crossplay", false)) {
-            UiKit.supporting(content, getString(R.string.setup_online_anticheat_note));
-        }
+        onlineSignInQuickButton = UiKit.button(content, UiKit.BTN_PRIMARY, R.drawable.ic_gzh_account,
+            getString(R.string.online_button_sign_in), () -> {
+                Intent i = new Intent(this, GeneralsOnlineActivity.class);
+                i.putExtra("auto_sign_in", true);
+                startActivity(i);
+            });
+        onlineSignOutQuickButton = UiKit.button(content, UiKit.BTN_OUTLINED, R.drawable.ic_gzh_account,
+            getString(R.string.online_button_sign_out), () -> {
+                GeneralsOnlineSession.clearSession(this);
+                refreshGeneralsOnlineStatus();
+            });
 
         UiKit.button(content, UiKit.BTN_TONAL, R.drawable.ic_gzh_account,
             getString(R.string.setup_button_online_account), () ->
                 startActivity(new Intent(this, GeneralsOnlineActivity.class)));
+        refreshGeneralsOnlineStatus();
     }
 
     private void refreshGeneralsOnlineStatus() {
@@ -2765,9 +2801,16 @@ public class SetupActivity extends Activity {
             return;
         }
         String displayName = GeneralsOnlineActivity.getSignedInDisplayName(this);
-        onlineStatusView.setText(displayName != null
+        boolean signedIn = (displayName != null);
+        onlineStatusView.setText(signedIn
             ? getString(R.string.setup_online_signed_in, displayName)
             : getString(R.string.setup_online_signed_out));
+        if (onlineSignInQuickButton != null) {
+            onlineSignInQuickButton.setVisibility(signedIn ? View.GONE : View.VISIBLE);
+        }
+        if (onlineSignOutQuickButton != null) {
+            onlineSignOutQuickButton.setVisibility(signedIn ? View.VISIBLE : View.GONE);
+        }
     }
 
     // GeneralsX @bugfix Android port 27/09/2026 The Options.ini the game reads lives in the shared

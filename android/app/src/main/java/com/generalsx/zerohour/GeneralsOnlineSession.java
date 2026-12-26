@@ -500,6 +500,13 @@ final class GeneralsOnlineSession {
             if (!customApi.isEmpty()) {
                 w.write("api_base=" + customApi + "\n");
             }
+            try {
+                String activeMod = ModManager.lastEnabled(ctx);
+                if (activeMod != null && !activeMod.trim().isEmpty()) {
+                    w.write("mod_name=" + activeMod.trim() + "\n");
+                }
+            } catch (Throwable ignored) {
+            }
         } catch (IOException e) {
             // Not fatal: the game will report the connection failure itself.
         }

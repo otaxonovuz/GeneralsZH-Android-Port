@@ -213,6 +213,10 @@ public class GeneralsOnlineActivity extends Activity {
         // -- that is where someone goes when they want to play online at all -- and
         // filed under diagnostics it read as one more trace switch for developers.
         buildCrossPlayCard(page);
+
+        if (getIntent() != null && getIntent().getBooleanExtra("auto_sign_in", false)) {
+            handler.post(this::onSignIn);
+        }
     }
 
     // GeneralsX @feature Android port 13/09/2026 Maps and the community data

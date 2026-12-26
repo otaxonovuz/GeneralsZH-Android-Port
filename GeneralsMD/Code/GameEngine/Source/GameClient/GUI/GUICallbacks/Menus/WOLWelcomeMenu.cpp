@@ -179,7 +179,10 @@ void updateLocalPlayerScores(AsciiString name, const WOL::Ladder *ladder, const 
 static void enableControls( Bool state )
 {
 	if (buttonQuickMatch)
-		buttonQuickMatch->winEnable(state);
+	{
+		buttonQuickMatch->winEnable(FALSE);
+		buttonQuickMatch->winHide(TRUE);
+	}
 	if (buttonLobby)
 		buttonLobby->winEnable(state);
 }
@@ -651,6 +654,11 @@ void WOLWelcomeMenuInit( WindowLayout *layout, void *userData )
 
 	buttonQuickMatchID = TheNameKeyGenerator->nameToKey( "WOLWelcomeMenu.wnd:ButtonQuickMatch" );
 	buttonQuickMatch = TheWindowManager->winGetWindowFromId( parentWOLWelcome, buttonQuickMatchID );
+	if (buttonQuickMatch)
+	{
+		buttonQuickMatch->winHide(TRUE);
+		buttonQuickMatch->winEnable(FALSE);
+	}
 
 	buttonLobbyID = TheNameKeyGenerator->nameToKey( "WOLWelcomeMenu.wnd:ButtonCustomMatch" );
 	buttonLobby = TheWindowManager->winGetWindowFromId( parentWOLWelcome, buttonLobbyID );

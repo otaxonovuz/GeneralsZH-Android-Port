@@ -64,7 +64,7 @@ final class UpdateManager {
 
     /** Where every update branch is served from; the branch is the channel's. */
     static final String RAW_ROOT =
-        "https://raw.githubusercontent.com/MYSOREZ/GeneralsZH-Android-Port/";
+        "https://raw.githubusercontent.com/otaxonovuz/GeneralsZH-Android-Port/";
 
     /**
      * GeneralsX @feature Android port 18/10/2026 Two channels. Releases read the {@code updates}

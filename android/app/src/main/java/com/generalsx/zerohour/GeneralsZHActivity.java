@@ -637,4 +637,18 @@ public class GeneralsZHActivity extends SDLActivity {
             android.util.Log.w("GeneralsZHActivity", "could not write the Zero Hour art marker", e);
         }
     }
+
+    @Override
+    protected void onDestroy() {
+        boolean returning = isFinishing();
+        super.onDestroy();
+        if (returning) {
+            try {
+                Intent intent = new Intent(this, SetupActivity.class);
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                startActivity(intent);
+            } catch (Throwable ignored) {
+            }
+        }
+    }
 }
