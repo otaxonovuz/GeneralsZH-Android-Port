@@ -235,6 +235,13 @@ public class SetupActivity extends Activity {
         handleDeepLink(intent);
     }
 
+    static final String PREF_FULL_LOG_RECORDER = "full_log_recorder";
+
+    static boolean isFullLogRecorderEnabled(android.content.Context ctx) {
+        return ctx.getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+            .getBoolean(PREF_FULL_LOG_RECORDER, false);
+    }
+
     private void handleDeepLink(Intent intent) {
         if (intent == null || intent.getData() == null) {
             return;
@@ -242,10 +249,33 @@ public class SetupActivity extends Activity {
         android.net.Uri data = intent.getData();
         if ("generalszh".equalsIgnoreCase(data.getScheme()) && "server".equalsIgnoreCase(data.getHost())) {
             String url = data.getQueryParameter("url");
+            String code = data.getQueryParameter("code");
             if (url != null && !url.trim().isEmpty()) {
                 GeneralsOnlineSession.setCustomServer(this, url.trim(), "");
-                Toast.makeText(this, "Server sozlandi: " + url.trim(), Toast.LENGTH_LONG).show();
+                Toast.makeText(this, "Server sozlandi: " + url.trim(), Toast.LENGTH_SHORT).show();
                 refreshGeneralsOnlineStatus();
+            }
+            if (code != null && !code.trim().isEmpty()) {
+                final String loginCode = code.trim();
+                Toast.makeText(this, "Avto-login bajarilmoqda...", Toast.LENGTH_SHORT).show();
+                new Thread(() -> {
+                    try {
+                        org.json.JSONObject body = new org.json.JSONObject();
+                        body.put("code", loginCode);
+                        GeneralsOnlineSession.AuthResult res = GeneralsOnlineSession.postJson(this, "CheckLogin", body, null);
+                        if (res != null && res.httpStatus == 200 && res.sessionToken != null && !res.sessionToken.isEmpty()) {
+                            GeneralsOnlineSession.saveSession(this, res);
+                            runOnUiThread(() -> {
+                                Toast.makeText(this, "Avto-login muvaffaqiyatli: " + res.displayName, Toast.LENGTH_LONG).show();
+                                refreshGeneralsOnlineStatus();
+                            });
+                        } else {
+                            runOnUiThread(() -> Toast.makeText(this, "Avto-login xatosi (kod eskirgan bo'lishi mumkin).", Toast.LENGTH_LONG).show());
+                        }
+                    } catch (Throwable t) {
+                        runOnUiThread(() -> Toast.makeText(this, "Avto-login xatosi: " + t.getMessage(), Toast.LENGTH_LONG).show());
+                    }
+                }, "gx-auto-login").start();
             }
         }
     }
@@ -2698,6 +2728,19 @@ public class SetupActivity extends Activity {
             diagnosticSwitches[i] = UiKit.switchRow(content,
                 getString(DIAGNOSTIC_TITLES[i]), getString(DIAGNOSTIC_DESCRIPTIONS[i]));
         }
+
+        SwitchCompat fullLogSwitch = UiKit.switchRow(content,
+            "To'liq log va crash yozish",
+            "Yoqilsa o'yindagi barcha loglar va qulash (crash) xatolari Logs/gzh_session.log va gzh_crash_*.log ga yoziladi.");
+        fullLogSwitch.setChecked(isFullLogRecorderEnabled(this));
+        fullLogSwitch.setOnCheckedChangeListener((button, checked) -> {
+            getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+                .putBoolean(PREF_FULL_LOG_RECORDER, checked).apply();
+            Toast.makeText(this,
+                checked ? "To'liq log yozish yoqildi" : "To'liq log yozish o'chirildi",
+                Toast.LENGTH_SHORT).show();
+        });
+        UiKit.divider(content);
 
         refreshDiagnosticsSwitches();
     }

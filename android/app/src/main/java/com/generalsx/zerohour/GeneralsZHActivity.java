@@ -158,8 +158,45 @@ public class GeneralsZHActivity extends SDLActivity {
         setIntent(intent);
     }
 
+    private Process mFullLogcatProc;
+
+    private void startFullLogRecorderIfEnabled() {
+        if (!SetupActivity.isFullLogRecorderEnabled(this)) {
+            return;
+        }
+        try {
+            File logsDir = new File(SetupActivity.userDataDir(this), "Logs");
+            if (!logsDir.exists()) {
+                logsDir.mkdirs();
+            }
+            final File crashDir = logsDir;
+            final Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
+            Thread.setDefaultUncaughtExceptionHandler((t, e) -> {
+                try {
+                    File cf = new File(crashDir, "gzh_crash_" + System.currentTimeMillis() + ".log");
+                    java.io.PrintWriter pw = new java.io.PrintWriter(new java.io.FileWriter(cf, false));
+                    pw.println("Thread: " + t.getName());
+                    e.printStackTrace(pw);
+                    pw.flush();
+                    pw.close();
+                } catch (Throwable ignored) {
+                }
+                if (prev != null) {
+                    prev.uncaughtException(t, e);
+                }
+            });
+            if (mFullLogcatProc == null) {
+                File outLog = new File(logsDir, "gzh_session.log");
+                String[] cmd = {"logcat", "-v", "time", "-f", outLog.getAbsolutePath(), "-r", "4096", "-n", "2"};
+                mFullLogcatProc = new ProcessBuilder(cmd).redirectErrorStream(true).start();
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
     @Override
     protected String[] getArguments() {
+        startFullLogRecorderIfEnabled();
         java.util.ArrayList<String> args = new java.util.ArrayList<>();
         String safeInsets = computeSafeInsetsArgument();
         if (safeInsets != null) {
@@ -640,6 +677,13 @@ public class GeneralsZHActivity extends SDLActivity {
 
     @Override
     protected void onDestroy() {
+        if (mFullLogcatProc != null) {
+            try {
+                mFullLogcatProc.destroy();
+            } catch (Throwable ignored) {
+            }
+            mFullLogcatProc = null;
+        }
         boolean returning = isFinishing();
         super.onDestroy();
         if (returning) {
