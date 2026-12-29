@@ -1616,6 +1616,7 @@ static const SpecialPowerModuleInterface *findMinimumRangeRefusal( const Command
 		const SpecialPowerModuleInterface *mod = source->getSpecialPowerModule( spTemplate );
 		if( mod == nullptr || mod->getPercentReady() < 1.0f )
 			continue;	// refused for not being ready, not for the range
+#if !defined(RTS_GENERALS) || !RTS_GENERALS
 		const Real minRange = mod->getMinimumRangeRefusal( pos );
 		if( minRange <= 0.0f )
 			continue;
@@ -1623,6 +1624,7 @@ static const SpecialPowerModuleInterface *findMinimumRangeRefusal( const Command
 		*sourceOut = source;
 		*minRangeOut = minRange;
 		return mod;
+#endif
 	}
 	return nullptr;
 }
@@ -1639,7 +1641,11 @@ static void showMinimumRangeRefusal( const CommandButton *command, const Coord3D
 		// the strike's name: the munition (Fateh-110, ...), else the power's countdown label ("GUI:<power>",
 		// Khorramshahr-4 Strike), else the source building
 		UnicodeString name;
+#if !defined(RTS_GENERALS) || !RTS_GENERALS
 		const ThingTemplate *munition = mod->getMunitionTemplate();
+#else
+		const ThingTemplate *munition = nullptr;
+#endif
 		if( munition != nullptr )
 			name = munition->getDisplayName();
 		if( name.isEmpty() )

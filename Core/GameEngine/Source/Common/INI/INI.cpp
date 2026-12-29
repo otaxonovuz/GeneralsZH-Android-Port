@@ -211,8 +211,7 @@ static Bool s_gxMaskLowerDirectory = FALSE;
 
 static Bool gxIsModSource(const AsciiString &filename)
 {
-	if (TheLocalFileSystem != nullptr && !FileSystem::isForeignLooseINI(filename.str())	// Hypersonic (D-334)
-		&& TheLocalFileSystem->doesFileExist(filename.str()))
+	if (TheLocalFileSystem != nullptr && TheLocalFileSystem->doesFileExist(filename.str()))
 		return TRUE;
 	ArchiveFile *archive = TheArchiveFileSystem != nullptr ? TheArchiveFileSystem->getArchiveFile(filename) : nullptr;
 	if (archive == nullptr)
