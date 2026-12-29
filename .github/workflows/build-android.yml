@@ -593,7 +593,7 @@ jobs:
       # Best-effort throughout: a delete failing (already expired, already
       # deleted by a concurrent run) must not fail the build.
       - name: Delete superseded artifacts across all branches
-        if: always()
+        if: false
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
