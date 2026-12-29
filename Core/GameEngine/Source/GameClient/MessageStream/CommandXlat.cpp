@@ -1566,6 +1566,128 @@ GameMessage::Type CommandTranslator::evaluateForceAttack( Drawable *draw, const 
 	return retVal;
 }
 
+//-------------------------------------------------------------------------------------------------
+// Hypersonic @feature (Generals Hypersonic D-312): the local player clicked a strike target that the power refuses
+// for being inside its minimum range (missile launch powers: the launch weapon's MinimumAttackRange from the
+// launchers, D-040; powers with MinimumRange: the Khorramshahr's 1250 from its silo, D-163). The invalid cursor
+// already showed it; this explains the click like the stock "can't build there" messages: a line on screen plus
+// the stock no-can-do beep. Client only (reads the logic, changes nothing), only for clicks of the local player.
+//-------------------------------------------------------------------------------------------------
+// Hypersonic @feature (D-320): the search is shared with the cursor label below, so both always agree.
+static const SpecialPowerModuleInterface *findMinimumRangeRefusal( const CommandButton *command, const Coord3D *pos,
+	const Object **sourceOut, Real *minRangeOut )
+{
+	if( command == nullptr || pos == nullptr || !BitIsSet( command->getOptions(), NEED_TARGET_POS ) )
+		return nullptr;
+	if( command->getCommandType() != GUI_COMMAND_SPECIAL_POWER && command->getCommandType() != GUI_COMMAND_SPECIAL_POWER_FROM_SHORTCUT )
+		return nullptr;
+	const SpecialPowerTemplate *spTemplate = command->getSpecialPowerTemplate();
+	Player *player = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
+	if( spTemplate == nullptr || player == nullptr )
+		return nullptr;
+	// a black-shroud spot is refused for that too (ActionManager): say nothing rather than half the reason
+	if( ThePartitionManager->getShroudStatusForPlayer( player->getPlayerIndex(), pos ) == CELLSHROUD_SHROUDED )
+		return nullptr;
+
+	// the sources the click was checked against (handleGuiCommand): the shortcut's most ready one, or the selection
+	std::vector<Object *> sources;
+	if( command->getCommandType() == GUI_COMMAND_SPECIAL_POWER_FROM_SHORTCUT )
+	{
+		Object *unit = player->findMostReadyShortcutSpecialPowerOfType( spTemplate->getSpecialPowerType() );
+		if( unit )
+			sources.push_back( unit );
+	}
+	else if( command->getCommandType() == GUI_COMMAND_SPECIAL_POWER )
+	{
+		const DrawableList *selected = TheInGameUI->getAllSelectedDrawables();
+		for( DrawableListCIt it = selected->begin(); it != selected->end(); ++it )
+		{
+			Object *unit = (*it) ? (*it)->getObject() : nullptr;
+			if( unit )
+				sources.push_back( unit );
+		}
+	}
+
+	for( std::vector<Object *>::const_iterator it = sources.begin(); it != sources.end(); ++it )
+	{
+		const Object *source = *it;
+		if( source->getControllingPlayer() != player )
+			continue;
+		const SpecialPowerModuleInterface *mod = source->getSpecialPowerModule( spTemplate );
+		if( mod == nullptr || mod->getPercentReady() < 1.0f )
+			continue;	// refused for not being ready, not for the range
+		const Real minRange = mod->getMinimumRangeRefusal( pos );
+		if( minRange <= 0.0f )
+			continue;
+
+		*sourceOut = source;
+		*minRangeOut = minRange;
+		return mod;
+	}
+	return nullptr;
+}
+
+static void showMinimumRangeRefusal( const CommandButton *command, const Coord3D *pos )
+{
+	const Object *source = nullptr;
+	Real minRange = 0.0f;
+	const SpecialPowerModuleInterface *mod = findMinimumRangeRefusal( command, pos, &source, &minRange );
+	if( mod == nullptr )
+		return;
+	const SpecialPowerTemplate *spTemplate = command->getSpecialPowerTemplate();
+	{
+		// the strike's name: the munition (Fateh-110, ...), else the power's countdown label ("GUI:<power>",
+		// Khorramshahr-4 Strike), else the source building
+		UnicodeString name;
+		const ThingTemplate *munition = mod->getMunitionTemplate();
+		if( munition != nullptr )
+			name = munition->getDisplayName();
+		if( name.isEmpty() )
+		{
+			AsciiString label;
+			label.format( "GUI:%s", spTemplate->getName().str() );
+			Bool exists = FALSE;
+			UnicodeString powerName = TheGameText->fetch( label, &exists );
+			if( exists )
+				name = powerName;
+		}
+		if( name.isEmpty() )
+			name = source->getTemplate()->getDisplayName();
+
+		TheInGameUI->message( AsciiString( "GUI:HypersonicMinimumRange" ), name.str(), REAL_TO_INT( minRange ) );
+		static AudioEventRTS noCanDoSound( "NoCanDoSound" );	// as PlaceEventTranslator's "can't build there"
+		TheAudio->addAudioEvent( &noCanDoSound );
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+// Hypersonic @feature (Generals Hypersonic D-320): while a strike is aimed at a spot it refuses only for its
+// minimum range (the invalid cursor shows there), a short label next to the cursor says why ("Too close").
+// Called for the mouse-over hint, which runs every client frame; the mouse-over cases clear it first, and
+// Mouse lets it lapse when no hint renews it. Client only, reads the logic, never for the AI or scripts.
+//-------------------------------------------------------------------------------------------------
+static void showMinimumRangeCursorLabel( const CommandButton *command, const Coord3D *pos )
+{
+	if( TheMouse == nullptr || TheGameText == nullptr )
+		return;
+	// the cursor over the control bar or another opaque window is an arrow (InGameUI::createCommandHint)
+	const MouseIO *io = TheMouse->getMouseStatus();
+	GameWindow *window = ( io && TheWindowManager ) ? TheWindowManager->getWindowUnderCursor( io->pos.x, io->pos.y ) : nullptr;
+	for( ; window != nullptr; window = window->winGetParent() )
+	{
+		if( window->winGetInputFunc() == LeftHUDInput )
+			break;
+		if( !BitIsSet( window->winGetStatus(), WIN_STATUS_SEE_THRU ) )
+			return;
+	}
+
+	const Object *source = nullptr;
+	Real minRange = 0.0f;
+	if( findMinimumRangeRefusal( command, pos, &source, &minRange ) != nullptr )
+		TheMouse->setHypersonicCursorWarning( TheGameText->fetch( "GUI:HypersonicTooClose" ) );
+}
+
+
 // ------------------------------------------------------------------------------------------------
 /** This method and the order of operations in the check here, determine what command would
 	* actually happen (if type parameter == DO_COMMAND) if the user clicked on the drawable
@@ -1792,7 +1914,10 @@ GameMessage::Type CommandTranslator::evaluateContextCommand( Drawable *draw,
 					// null out the GUI command if we're actually doing something
 					if( type == DO_COMMAND )
 					{
-						TheInGameUI->setGUICommand( nullptr );
+						// Hypersonic @feature (D-046): a launch button stays armed while another munition of its type is
+						// ready (this launch still counts until the logic runs it); ControlBar::update ends it otherwise.
+						if( !ControlBar::isStickyLaunchCommand( command ) || ControlBar::countReadyLaunches( command ) <= 1 )
+							TheInGameUI->setGUICommand( nullptr );
 					}
 
 				}
@@ -1808,6 +1933,13 @@ GameMessage::Type CommandTranslator::evaluateContextCommand( Drawable *draw,
 				msgType = GameMessage::MSG_INVALID_GUICOMMAND_HINT;
 				hintMessage = TheMessageStream->appendMessage( msgType );
 				hintMessage->appendObjectIDArgument( objectID );
+				// Hypersonic @feature (D-312): say why a strike click inside the minimum range did nothing
+				if( type == DO_COMMAND
+					&& ( command->getCommandType() == GUI_COMMAND_SPECIAL_POWER || command->getCommandType() == GUI_COMMAND_SPECIAL_POWER_FROM_SHORTCUT ) )
+					showMinimumRangeRefusal( command, pos );
+				// Hypersonic @feature (D-320): and say it next to the cursor while aiming there
+				else if( type == DO_HINT )
+					showMinimumRangeCursorLabel( command, pos );
 			}
 
 		}
@@ -3283,6 +3415,19 @@ GameMessageDisposition CommandTranslator::translateGameMessage(const GameMessage
 		//-----------------------------------------------------------------------------------------
 		case GameMessage::MSG_META_OPTIONS:
 
+			// Hypersonic @feature (D-046): Esc first leaves an armed launch salvo, like a right click.
+			// While the quit menu is open (e.g. opened by the Options button), Esc closes the menu as stock
+			// and the launch mode is dropped with it.
+			if( ControlBar::isStickyLaunchCommand( TheInGameUI->getGUICommand() ) )
+			{
+				TheInGameUI->setGUICommand( nullptr );
+				if( !TheInGameUI->isQuitMenuVisible() )
+				{
+					disp = DESTROY_MESSAGE;
+					break;
+				}
+			}
+
 			ToggleQuitMenu();
 			disp = DESTROY_MESSAGE;
 			break;
@@ -3842,6 +3987,9 @@ GameMessageDisposition CommandTranslator::translateGameMessage(const GameMessage
 		// --------------------------------------------------------------------------------------------
 		case GameMessage::MSG_MOUSEOVER_DRAWABLE_HINT:
 		{
+			// Hypersonic @feature (D-320): the "Too close" cursor label lives only as long as this hint sets it again
+			if( TheMouse )
+				TheMouse->setHypersonicCursorWarning( UnicodeString::TheEmptyString );
 			const CommandButton *command = TheInGameUI->getGUICommand();
 			if( TheInGameUI->getSelectCount() > 0
 					|| (command && command->getCommandType() == GUI_COMMAND_SPECIAL_POWER_FROM_SHORTCUT) ) // If something is selected
@@ -3876,6 +4024,10 @@ GameMessageDisposition CommandTranslator::translateGameMessage(const GameMessage
 		case GameMessage::MSG_MOUSEOVER_LOCATION_HINT:
 		{
 			Coord3D position = msg->getArgument( 0 )->location;
+
+			// Hypersonic @feature (D-320): the "Too close" cursor label lives only as long as this hint sets it again
+			if( TheMouse )
+				TheMouse->setHypersonicCursorWarning( UnicodeString::TheEmptyString );
 
 			//
 			// This message occurs whenever the mouse cursor moves off of a drawable, in which

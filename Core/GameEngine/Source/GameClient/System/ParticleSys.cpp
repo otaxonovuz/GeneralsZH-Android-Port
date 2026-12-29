@@ -1831,9 +1831,17 @@ const ParticleInfo *ParticleSystem::generateParticleInfo( Int particleNum, Int p
 			m_isFirstPos = false;
 		}
 
-		emissionAdjustment.x = (1 - (INT_TO_REAL(particleNum) / particleCount)) * (m_pos.x - m_lastPos.x);
-		emissionAdjustment.y = (1 - (INT_TO_REAL(particleNum) / particleCount)) * (m_pos.y - m_lastPos.y);
-		emissionAdjustment.z = (1 - (INT_TO_REAL(particleNum) / particleCount)) * (m_pos.z - m_lastPos.z);
+		Real frameStep = 1 - (INT_TO_REAL(particleNum) / particleCount);
+
+		// Hypersonic @feature (Generals Hypersonic D-285): stock spreads a frame's particles over the emitter's path from
+		// where it was last frame, so a single particle per frame always starts a whole frame behind (15 units at 450 a
+		// second: a gap between a missile and its flame). With EmitAtParent the spread ends at the emitter's position now.
+		if (m_template != nullptr && m_template->m_emitAtParent)
+			frameStep = max(0.0f, 1.0f - INT_TO_REAL(particleNum + 1) / particleCount);
+
+		emissionAdjustment.x = frameStep * (m_pos.x - m_lastPos.x);
+		emissionAdjustment.y = frameStep * (m_pos.y - m_lastPos.y);
+		emissionAdjustment.z = frameStep * (m_pos.z - m_lastPos.z);
 
 		p.X = info.m_pos.x;
 		p.Y = info.m_pos.y;
@@ -2454,6 +2462,68 @@ ParticleInfo ParticleSystem::mergeRelatedParticleSystems( ParticleSystem *master
 }
 
 // ------------------------------------------------------------------------------------------------
+// Hypersonic @feature (Generals Hypersonic D-060) Scale a freshly created system for a scaled explosion (an FXList played
+// with a scale, FXList::ScaleScope): everything with a length unit is multiplied by 'scale' (particle size and size
+// rates, the emission volume, the emission and drift velocities, gravity), so the effect keeps its shape and timing at
+// another size. The burst count is multiplied by 'countScale' but never drops below one particle if it had one.
+// Slave and per-particle attached systems are created from their own templates and are not scaled. Client-side only.
+// ------------------------------------------------------------------------------------------------
+static void scaleRandomVariable( GameClientRandomVariable &var, Real scale )
+{
+	var.setRange( var.getMinimumValue() * scale, var.getMaximumValue() * scale, var.getDistributionType() );
+}
+
+void ParticleSystem::applyScale( Real scale, Real countScale )
+{
+	if (scale <= 0.0f || countScale <= 0.0f)
+		return;
+
+	m_sizeCoeff *= scale;				// the start size and the size rate of every particle
+	scaleRandomVariable( m_startSizeRate, scale );
+
+	m_velCoeff.x *= scale;
+	m_velCoeff.y *= scale;
+	m_velCoeff.z *= scale;
+	m_driftVelocity.x *= scale;
+	m_driftVelocity.y *= scale;
+	m_driftVelocity.z *= scale;
+	m_gravity *= scale;
+
+	switch( m_emissionVolumeType )
+	{
+		case LINE:
+			m_emissionVolume.line.start.x *= scale;
+			m_emissionVolume.line.start.y *= scale;
+			m_emissionVolume.line.start.z *= scale;
+			m_emissionVolume.line.end.x *= scale;
+			m_emissionVolume.line.end.y *= scale;
+			m_emissionVolume.line.end.z *= scale;
+			break;
+		case BOX:
+			m_emissionVolume.box.halfSize.x *= scale;
+			m_emissionVolume.box.halfSize.y *= scale;
+			m_emissionVolume.box.halfSize.z *= scale;
+			break;
+		case SPHERE:
+			m_emissionVolume.sphere.radius *= scale;
+			break;
+		case CYLINDER:
+			m_emissionVolume.cylinder.radius *= scale;
+			m_emissionVolume.cylinder.length *= scale;
+			break;
+		default:
+			break;
+	}
+
+	if (countScale != 1.0f)
+	{
+		const Real low = m_burstCount.getMinimumValue();
+		const Real high = m_burstCount.getMaximumValue();
+		m_burstCount.setRange( max( low * countScale, min( low, 1.0f ) ), max( high * countScale, min( high, 1.0f ) ), m_burstCount.getDistributionType() );
+	}
+}
+
+// ------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
 void ParticleSystem::setLifetimeRange( Real min, Real max )
 {
@@ -2773,6 +2843,7 @@ const FieldParse ParticleSystemTemplate::m_fieldParseTable[] =
 	{ "IsHollow",								INI::parseBool,																nullptr,		offsetof( ParticleSystemTemplate, m_isEmissionVolumeHollow ) },
 	{ "IsGroundAligned",				INI::parseBool,																nullptr,		offsetof( ParticleSystemTemplate, m_isGroundAligned ) },
 	{ "IsEmitAboveGroundOnly",	INI::parseBool,																nullptr,		offsetof( ParticleSystemTemplate, m_isEmitAboveGroundOnly) },
+	{ "EmitAtParent",						INI::parseBool,																nullptr,		offsetof( ParticleSystemTemplate, m_emitAtParent) },	// Hypersonic @feature (D-285)
 	{ "IsParticleUpTowardsEmitter",	INI::parseBool,																nullptr,		offsetof( ParticleSystemTemplate, m_isParticleUpTowardsEmitter) },
 
 	{ "WindMotion",					INI::parseIndexList, WindMotionNames, offsetof( ParticleSystemTemplate, m_windMotion ) },
@@ -2877,6 +2948,7 @@ ParticleSystemTemplate::ParticleSystemTemplate( const AsciiString &name ) :
 	m_name(name)
 {
 	m_slaveTemplate = nullptr;
+	m_emitAtParent = FALSE;
 }
 
 // ------------------------------------------------------------------------------------------------

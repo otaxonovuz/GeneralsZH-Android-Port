@@ -66,10 +66,26 @@ public:
 	virtual void markSpecialPowerTriggered( const Coord3D *location ) = 0;
 	virtual void startPowerRecharge() = 0;
 	virtual const AudioEventRTS& getInitiateSound() const = 0;
+	virtual Bool startsReady() const = 0;
 	virtual Bool isScriptOnly() const = 0;
 
 	//If the special power launches a construction site, we need to know the final product for placement purposes.
 	virtual const ThingTemplate* getReferenceThingTemplate() const = 0;
+
+	// Hypersonic @feature Launch facilities (D-039): how many launches this source holds for the side-bar
+	// count (loaded munitions), or -1 for an ordinary power that counts as one when ready.
+	virtual Int getShortcutReadyCount() const { return -1; }
+
+	// Hypersonic @feature Launch facilities (D-040): FALSE when this source cannot fire at the location (a missile's
+	// minimum range); ActionManager shows the invalid cursor. Read-only, the client asks.
+	virtual Bool isValidTargetLocation( const Coord3D *loc ) const { return TRUE; }
+
+	// Hypersonic @feature (D-312): the minimum range that refuses this location (a target too close to the source),
+	// or 0 when the location is not refused for that reason. Read-only: the client asks it to explain a refused click.
+	virtual Real getMinimumRangeRefusal( const Coord3D *loc ) const { return 0.0f; }
+
+	// Hypersonic @feature Iran AI strike targeting (D-110): the munition this source launches, or nullptr.
+	virtual const ThingTemplate *getMunitionTemplate() const { return nullptr; }
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -86,6 +102,7 @@ public:
 	AudioEventRTS			m_initiateSound;
 	Bool							m_updateModuleStartsAttack;	///< update module determines when the special power actually starts! If true, update module is required.
 	Bool							m_startsPaused; ///< Paused on creation, someone else will have to unpause (like upgrade module, or script)
+	Bool							m_startsReady; ///< If true, the special power will be ready immediately, otherwise it will have a reload time on creation.
 	Bool							m_scriptedSpecialPowerOnly;
 };
 
@@ -119,6 +136,8 @@ public:
 	void syncReadyFrameToStatusQuo();
 
 	virtual const SpecialPowerTemplate* getSpecialPowerTemplate() const override;
+	virtual Bool isValidTargetLocation( const Coord3D *loc ) const override;	///< Hypersonic @feature (D-163) MinimumRange
+	virtual Real getMinimumRangeRefusal( const Coord3D *loc ) const override;	///< Hypersonic @feature (D-312)
 	virtual ScienceType getRequiredScience() const override;
 
 	virtual void onSpecialPowerCreation() override;	// called by a create module to start our countdown
@@ -157,6 +176,7 @@ public:
 	virtual void startPowerRecharge() override;
 	virtual const AudioEventRTS& getInitiateSound() const override;
 
+	virtual Bool startsReady() const override;
 	virtual Bool isScriptOnly() const override;
 
 	//If the special power launches a construction site, we need to know the final product for placement purposes.

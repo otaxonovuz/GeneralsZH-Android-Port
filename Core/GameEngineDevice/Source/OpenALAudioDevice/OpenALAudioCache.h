@@ -45,6 +45,8 @@ struct PlayingAudio
 	Bool m_requestStop;
 	Bool m_cleanupAudioEventRTS;
 	Int m_framesFaded;
+	UnsignedInt m_fadeOutStartMs = 0;	///< Hypersonic @feature (D-186) fadeOutAudioEvent: start time (ms)
+	UnsignedInt m_fadeOutMs = 0;		///< Hypersonic @feature (D-186) fade length, 0 = not fading out
 
 	PlayingAudio() :
 		m_type(PAT_INVALID),

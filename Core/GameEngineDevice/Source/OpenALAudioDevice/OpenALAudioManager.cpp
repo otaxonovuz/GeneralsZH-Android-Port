@@ -69,6 +69,7 @@
 #include "Common/file.h"
 
 #include <AL/alext.h>
+#include <chrono>	// Hypersonic (D-186): fadeOutAudioEvent clock
 
 // GeneralsX @bugfix 14/06/2026 Self-heal for stuck "disallow speech" flag.
 // Uninterruptible streamed speech (e.g. Generals Challenge enemy taunts) sets
@@ -1457,6 +1458,55 @@ void OpenALAudioManager::freeAllOpenALHandles(void)
 //}
 
 //-------------------------------------------------------------------------------------------------
+// Hypersonic @feature (D-186), port of the desktop Miles version: fade a playing 2D or 3D sound out over
+// `milliseconds`, then stop it (processPlayingList lowers its gain each update; a 3D sound keeps following its
+// object). Still a pending request, a stream, or 0 ms: stopped at once as killAudioEventImmediately.
+static UnsignedInt hypersonicAudioMs()
+{
+	return (UnsignedInt)std::chrono::duration_cast<std::chrono::milliseconds>(
+		std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+void OpenALAudioManager::fadeOutAudioEvent(AudioHandle audioEvent, UnsignedInt milliseconds)
+{
+	if (milliseconds > 0)
+	{
+		std::list<PlayingAudio*>* lists[2] = { &m_playing3DSounds, &m_playingSounds };
+		for (Int i = 0; i < 2; ++i)
+		{
+			for (std::list<PlayingAudio*>::iterator it = lists[i]->begin(); it != lists[i]->end(); ++it)
+			{
+				PlayingAudio* playing = (*it);
+				if (playing && playing->m_audioEventRTS && playing->m_audioEventRTS->getPlayingHandle() == audioEvent)
+				{
+					if (playing->m_fadeOutMs == 0)
+					{
+						playing->m_fadeOutStartMs = hypersonicAudioMs();
+						playing->m_fadeOutMs = milliseconds;
+					}
+					return;
+				}
+			}
+		}
+	}
+	killAudioEventImmediately(audioEvent);
+}
+
+// Hypersonic @feature (D-186): the gain of a sound fading out; TRUE once the fade is over (the caller releases it).
+Bool OpenALAudioManager::updateFadeOut(PlayingAudio* playing)
+{
+	if (playing->m_fadeOutMs == 0 || !playing->m_audioEventRTS)
+		return FALSE;
+	const UnsignedInt elapsed = hypersonicAudioMs() - playing->m_fadeOutStartMs;
+	if (elapsed >= playing->m_fadeOutMs)
+		return TRUE;
+	const Real base = (playing->m_type == PAT_3DSample) ? m_sound3DVolume : m_soundVolume;
+	const Real desired = playing->m_audioEventRTS->getVolume() * playing->m_audioEventRTS->getVolumeShift();
+	alSourcef(playing->m_source, AL_GAIN, base * desired * (1.0f - (Real)elapsed / (Real)playing->m_fadeOutMs));
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
 void OpenALAudioManager::adjustPlayingVolume(PlayingAudio* audio)
 {
 	// GeneralsX @bugfix BenderAI 11/03/2026 - guard against null m_audioEventRTS
@@ -2590,6 +2640,12 @@ void OpenALAudioManager::processPlayingList(void)
 			{
 				adjustPlayingVolume(playing);
 			}
+			if (updateFadeOut(playing))	// Hypersonic @feature (D-186): faded out
+			{
+				releasePlayingAudio(playing);
+				it = m_playingSounds.erase(it);
+				continue;
+			}
 			++it;
 		}
 	}
@@ -2637,6 +2693,13 @@ void OpenALAudioManager::processPlayingList(void)
 			if (m_volumeHasChanged)
 			{
 				adjustPlayingVolume(playing);
+			}
+
+			if (updateFadeOut(playing))	// Hypersonic @feature (D-186): faded out
+			{
+				releasePlayingAudio(playing);
+				it = m_playing3DSounds.erase(it);
+				continue;
 			}
 
 			const Coord3D* pos = getCurrentPositionFromEvent(playing->m_audioEventRTS);

@@ -725,6 +725,18 @@ CBCommandStatus ControlBar::processCommandUI( GameWindow *control,
 			break;
 		}
 
+		//---------------------------------------------------------------------------------------------
+		case GUI_COMMAND_GX_SELECT_ALL:
+		{
+			// Hypersonic @feature (D-091, owner 01/10/2026) Q for a finger. The key's CommandMap
+			// entry (SELECT_ALL, MetaEvent.cpp) makes MetaEventTranslator append
+			// MSG_META_SELECT_ALL; append the same message and CommandXlat selects exactly what Q
+			// selects -- same kinds, same rules, same "Selected across ..." message. Like the
+			// Attack Move button's MSG_META_TOGGLE_ATTACKMOVE above. Selection only, UI side.
+			TheMessageStream->appendMessage( GameMessage::MSG_META_SELECT_ALL );
+			break;
+		}
+
 		//-------------------------------------------------------------------------------------------------
 		case GUI_COMMAND_EXIT_CONTAINER:
 		{

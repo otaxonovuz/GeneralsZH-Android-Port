@@ -215,6 +215,7 @@ public:
 	virtual void setZoom(Real z) override;
 	virtual void setZoomToMax();
 	virtual void setZoomToDefault() override;									///< Set zoom to default value
+	virtual void applyMaxCameraHeightChange( Real oldMax, Real newMax ) override;	///< Hypersonic @feature (D-223)
 
 	virtual void setFieldOfView( Real angle ) override;							///< Set the horizontal field of view angle
 
@@ -232,7 +233,7 @@ public:
 	virtual void setSnapMode( CameraLockType lockType, Real lockDist ) override;
 
 	/// Add an impulse force to shake the camera
-	virtual void shake( const Coord3D *epicenter, CameraShakeType shakeType ) override;
+	virtual void shake( const Coord3D *epicenter, CameraShakeType shakeType, Real intensityScale = 1.0f ) override;
 
 	virtual Real getFXPitch() const override { return m_FXPitch; }					///< returns the FX pitch angle
 

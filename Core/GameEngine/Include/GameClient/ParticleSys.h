@@ -540,6 +540,10 @@ protected:
 	// This has to be mutable because of the delayed initialization thing in createSlaveSystem
 	mutable const ParticleSystemTemplate *m_slaveTemplate;		///< if non-null, use this to create a slave system
 
+	// Hypersonic @feature (Generals Hypersonic D-285): the newest particle of a frame starts at the emitter itself, not a
+	// frame's travel behind it. Template only: never saved, drawing only.
+	Bool											m_emitAtParent;
+
 	// template attribute data inherited from ParticleSystemInfo class
 };
 
@@ -596,6 +600,10 @@ public:
 
 	void setSizeMultiplier( Real value ) { m_sizeCoeff = value; }
 	Real getSizeMultiplier() { return m_sizeCoeff; }
+
+	/// Hypersonic @feature (Generals Hypersonic D-060) scale this system's geometry by 'scale': particle sizes and size
+	/// rates, emission volume, velocities, drift and gravity, and (by 'countScale') the burst count. Timing is unchanged.
+	void applyScale( Real scale, Real countScale );
 
 	/// Force a burst of particles to be emitted immediately.
 	void trigger () { m_burstDelayLeft = 0; m_delayLeft = 0;}

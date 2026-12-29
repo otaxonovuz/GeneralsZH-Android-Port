@@ -211,7 +211,8 @@ static Bool s_gxMaskLowerDirectory = FALSE;
 
 static Bool gxIsModSource(const AsciiString &filename)
 {
-	if (TheLocalFileSystem != nullptr && TheLocalFileSystem->doesFileExist(filename.str()))
+	if (TheLocalFileSystem != nullptr && !FileSystem::isForeignLooseINI(filename.str())	// Hypersonic (D-334)
+		&& TheLocalFileSystem->doesFileExist(filename.str()))
 		return TRUE;
 	ArchiveFile *archive = TheArchiveFileSystem != nullptr ? TheArchiveFileSystem->getArchiveFile(filename) : nullptr;
 	if (archive == nullptr)
@@ -566,7 +567,10 @@ UnsignedInt INI::load( AsciiString filename, INILoadType loadType, Xfer *pXfer )
 				{
 					DEBUG_CRASH( ("[LINE: %d - FILE: '%s'] Unknown block '%s'",
 														 getLineNum(), getFilename().str(), token ) );
-					throw INI_UNKNOWN_TOKEN;
+					// Hypersonic @bugfix (D-334) the error names the file and the block
+					char buff[1024];
+					snprintf(buff, ARRAY_SIZE(buff), "Unknown block '%s' in INI file '%s' (line %u)\n", token, m_filename.str(), (unsigned)getLineNum());
+					throw INIException(buff);
 				}
 
 			}

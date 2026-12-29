@@ -96,6 +96,8 @@ public:
 	virtual void pauseAmbient(Bool shouldPause);
 
 	virtual void killAudioEventImmediately(AudioHandle audioEvent);
+	virtual void fadeOutAudioEvent(AudioHandle audioEvent, UnsignedInt milliseconds);	///< Hypersonic @feature (D-186)
+	Bool updateFadeOut(PlayingAudio *playing);	///< Hypersonic @feature (D-186): TRUE once the fade has finished
 
 	///< Return whether the current audio is playing or not.
 	///< NOTE NOTE NOTE !!DO NOT USE THIS IN FOR GAMELOGIC PURPOSES!! NOTE NOTE NOTE

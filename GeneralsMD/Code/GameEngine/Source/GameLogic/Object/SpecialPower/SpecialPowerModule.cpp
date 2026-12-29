@@ -43,6 +43,7 @@
 #include "Common/Xfer.h"
 
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/HypersonicScenario.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Module/DeletionUpdate.h"
 #include "GameLogic/Module/UpdateModule.h"
@@ -64,6 +65,7 @@ SpecialPowerModuleData::SpecialPowerModuleData()
 	m_specialPowerTemplate = nullptr;
 	m_updateModuleStartsAttack = false;
 	m_startsPaused = FALSE;
+	m_startsReady = FALSE;
 	m_scriptedSpecialPowerOnly = FALSE;
 
 }
@@ -79,6 +81,7 @@ SpecialPowerModuleData::SpecialPowerModuleData()
 		{ "SpecialPowerTemplate",			INI::parseSpecialPowerTemplate, nullptr, offsetof( SpecialPowerModuleData, m_specialPowerTemplate ) },
 		{ "UpdateModuleStartsAttack", INI::parseBool,									nullptr, offsetof( SpecialPowerModuleData, m_updateModuleStartsAttack ) },
 		{ "StartsPaused",							INI::parseBool,									nullptr, offsetof( SpecialPowerModuleData, m_startsPaused ) },
+		{ "StartsReady",							INI::parseBool,									nullptr, offsetof( SpecialPowerModuleData, m_startsReady ) },
 		{ "InitiateSound",						INI::parseAudioEventRTS,				nullptr, offsetof( SpecialPowerModuleData, m_initiateSound ) },
 		{ "ScriptedSpecialPowerOnly", INI::parseBool,									nullptr, offsetof( SpecialPowerModuleData, m_scriptedSpecialPowerOnly ) },
 		{ nullptr, nullptr, nullptr, 0 }
@@ -114,7 +117,12 @@ SpecialPowerModule::SpecialPowerModule( Thing *thing, const ModuleData *moduleDa
 		//A sharedNSync special only startPowerRecharges when first scienced or when executed,
 		//Since a new module with same SPTemplates may construct at any time.
 		if ( getSpecialPowerTemplate()->isSharedNSync() == FALSE )
+		{
 			startPowerRecharge();
+
+			if (startsReady())
+				m_availableOnFrame = TheGameLogic->getFrame();
+		}
 	}
 	// WE USED TO DO THE POLL-EVERYBODY-AND-VOTE-ON-WHO-TO-SYNC-TO THING HERE,
 	// BUT NO MORE, NOW IT IS HANDLED IN PLAYER
@@ -253,6 +261,32 @@ const SpecialPowerTemplate * SpecialPowerModule::getSpecialPowerTemplate() const
 }
 
 //-------------------------------------------------------------------------------------------------
+// Hypersonic @feature (D-163) a power with MinimumRange refuses targets closer than that to this object (2D):
+// the cursor shows the invalid-target cursor and OCLSpecialPower refuses such a command in the logic.
+//-------------------------------------------------------------------------------------------------
+Bool SpecialPowerModule::isValidTargetLocation( const Coord3D *loc ) const
+{
+	const SpecialPowerTemplate *power = getSpecialPowerTemplate();
+	if( loc == nullptr || power == nullptr || power->getMinimumRange() <= 0.0f )
+		return TRUE;
+	const Coord3D *pos = getObject()->getPosition();
+	const Real dx = loc->x - pos->x;
+	const Real dy = loc->y - pos->y;
+	return dx*dx + dy*dy >= power->getMinimumRange() * power->getMinimumRange();
+}
+
+//-------------------------------------------------------------------------------------------------
+// Hypersonic @feature (D-312): the power's MinimumRange when loc is refused for being inside it, else 0.
+//-------------------------------------------------------------------------------------------------
+Real SpecialPowerModule::getMinimumRangeRefusal( const Coord3D *loc ) const
+{
+	const SpecialPowerTemplate *power = getSpecialPowerTemplate();
+	if( loc == nullptr || power == nullptr || isValidTargetLocation( loc ) )
+		return 0.0f;
+	return power->getMinimumRange();
+}
+
+//-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 AsciiString SpecialPowerModule::getPowerName() const
 {
@@ -368,6 +402,16 @@ Real SpecialPowerModule::getPercentReady() const
 												 (Real)modData->m_specialPowerTemplate->getReloadTime());
 
 	return percent;
+}
+
+Bool SpecialPowerModule::startsReady() const
+{
+#if RETAIL_COMPATIBLE_CRC
+	return false;
+#endif
+
+	const SpecialPowerModuleData* modData = getSpecialPowerModuleData();
+	return modData->m_startsReady;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -560,7 +604,26 @@ void SpecialPowerModule::aboutToDoSpecialPower( const Coord3D *location )
   // Ian: But now there are different Eva messages depending on who launched
 	//if (localPlayer != getObject()->getControllingPlayer() && localPlayer->getRelationship(getObject()->getTeam()) != ENEMIES)
   {
-		if( type == SPECIAL_PARTICLE_UPLINK_CANNON || type == SUPW_SPECIAL_PARTICLE_UPLINK_CANNON || type == LAZR_SPECIAL_PARTICLE_UPLINK_CANNON )
+		// Hypersonic @feature (D-163) a power may name the EVA events its allies and enemies hear when it is launched
+		// (Khorramshahr: a warning siren instead of "SCUD Storm launched"); the owner's own event stays the stock one.
+		// Client-side only (EVA), like the stock choice below.
+		const SpecialPowerTemplate *spTemplate = getSpecialPowerModuleData()->m_specialPowerTemplate;
+		EvaMessage overrideEva = EVA_Invalid;
+		if( localPlayer != getObject()->getControllingPlayer() )
+		{
+			const AsciiString &name = relationship != ENEMIES ? spTemplate->getEvaLaunchedAlly() : spTemplate->getEvaLaunchedEnemy();
+			if( name.isNotEmpty() )
+				overrideEva = Eva::nameToMessage( name );
+		}
+		if( TheHypersonicScenario && ( spTemplate->getEvaLaunchedAlly().isNotEmpty() || spTemplate->getEvaLaunchedEnemy().isNotEmpty() ) )
+			TheHypersonicScenario->noteAI( "EVA launched %s: owner hears the stock own event, allies %s, enemies %s",
+				spTemplate->getName().str(), spTemplate->getEvaLaunchedAlly().str(), spTemplate->getEvaLaunchedEnemy().str() );
+
+		if( overrideEva != EVA_Invalid )
+		{
+			TheEva->setShouldPlay( overrideEva );
+		}
+		else if( type == SPECIAL_PARTICLE_UPLINK_CANNON || type == SUPW_SPECIAL_PARTICLE_UPLINK_CANNON || type == LAZR_SPECIAL_PARTICLE_UPLINK_CANNON )
     {
       if ( localPlayer == getObject()->getControllingPlayer() )
       {

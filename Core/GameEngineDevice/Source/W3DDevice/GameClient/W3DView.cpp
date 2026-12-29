@@ -2348,6 +2348,19 @@ void W3DView::setZoomToMax()
 }
 
 //-------------------------------------------------------------------------------------------------
+// Hypersonic @feature camera zoom-out option (Generals Hypersonic D-223): the player's camera offset is based on
+// MaxCameraHeight (getCameraOffsetZ), so rebuild the zoom from the (clamped) height, without a jump
+//-------------------------------------------------------------------------------------------------
+void W3DView::applyMaxCameraHeightChange( Real oldMax, Real newMax )
+{
+	View::applyMaxCameraHeightChange( oldMax, newMax );
+	if( m_isUserControlled )
+		m_zoom = getDesiredZoom( m_pos.x, m_pos.y );
+	m_cameraAreaConstraintsValid = false;
+	m_recalcCamera = true;
+}
+
+//-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 void W3DView::setZoomToDefault()
 {
@@ -3661,7 +3674,7 @@ void W3DView::moveAlongWaypointPath(Real milliseconds)
  * impluse, after which the camera vibrates back to its rest position.
  * @todo This should be part of "View", not "W3DView". */
 // ------------------------------------------------------------------------------------------------
-void W3DView::shake( const Coord3D *epicenter, CameraShakeType shakeType )
+void W3DView::shake( const Coord3D *epicenter, CameraShakeType shakeType, Real intensityScale )
 {
 	Real angle = GameClientRandomValueReal( 0, 2*PI );
 
@@ -3695,6 +3708,9 @@ void W3DView::shake( const Coord3D *epicenter, CameraShakeType shakeType )
 			intensity = TheGlobalData->m_shakeCineInsaneIntensity;
 			break;
 	}
+
+	// Hypersonic @feature (Generals Hypersonic D-060) a scaled explosion shakes in proportion to its size
+	intensity *= intensityScale;
 
 	// intensity falls off with distance
 	/// @todo make this 3D once we have the real "lookat" spot
@@ -3800,7 +3816,13 @@ void W3DView::updateTerrain()
 	Int drawWidth;
 	Int drawHeight;
 
-	if (cameraPitch > ViewDefaultLowPitchRadians)
+	// Hypersonic @feature camera zoom-out option (Generals Hypersonic D-223): a player camera zoomed out above the
+	// stock-like heights sees past the normal terrain draw window (black at the far screen corners at 850), so it
+	// takes the larger low-angle draw size too (client only)
+	const Real HYPERSONIC_FAR_ZOOM_HEIGHT = 600.0f;
+	const Bool farZoom = m_isUserControlled && m_currentHeightAboveGround > HYPERSONIC_FAR_ZOOM_HEIGHT;
+
+	if (cameraPitch > ViewDefaultLowPitchRadians && !farZoom)
 	{
 		drawWidth = WorldHeightMap::NORMAL_DRAW_WIDTH;
 		drawHeight = WorldHeightMap::NORMAL_DRAW_HEIGHT;
