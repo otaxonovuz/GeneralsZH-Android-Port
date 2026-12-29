@@ -25,6 +25,9 @@ import android.text.Editable;
 import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.view.Gravity;
+import com.google.android.material.card.MaterialCardView;
+import android.view.ViewGroup;
+import android.util.TypedValue;
 import android.view.View;
 import android.widget.EditText;
 import android.widget.HorizontalScrollView;
@@ -312,32 +315,60 @@ public class ModManagerActivity extends Activity {
         final ModManager.Mod mod = mods.get(index);
         final ModAnalysis.Info info = infos.get(mod.dir.getAbsolutePath());
         LinearLayout card = UiKit.card(list);
+        int pH = UiKit.dp(this, 10);
+        int pV = UiKit.dp(this, 7);
+        card.setPadding(pH, pV, pH, pV);
+        if (card.getParent() instanceof MaterialCardView) {
+            MaterialCardView outer = (MaterialCardView) card.getParent();
+            outer.setRadius(UiKit.dp(this, 14));
+            if (outer.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
+                ViewGroup.MarginLayoutParams mlp = (ViewGroup.MarginLayoutParams) outer.getLayoutParams();
+                mlp.bottomMargin = UiKit.dp(this, 6);
+                outer.setLayoutParams(mlp);
+            }
+        }
 
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
         card.addView(head, new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-        head.addView(picture(mod, 56));
+        head.addView(picture(mod, 36));
 
         LinearLayout labels = new LinearLayout(this);
         labels.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(0,
             LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        labelParams.setMarginStart(UiKit.dp(this, 12));
+        labelParams.setMarginStart(UiKit.dp(this, 9));
+        labelParams.setMarginEnd(UiKit.dp(this, 4));
         head.addView(labels, labelParams);
         labels.setClickable(true);
         labels.setOnClickListener(v -> showPage(mod));
         TextView name = UiKit.body(labels, mod.name);
+        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
         name.setTypeface(Typeface.DEFAULT_BOLD);
-        name.setMaxLines(2);
+        name.setMaxLines(1);
         name.setEllipsize(TextUtils.TruncateAt.END);
-        UiKit.caption(labels, meta(mod, info));
+        name.setIncludeFontPadding(false);
+        name.setLineSpacing(0f, 1.0f);
+        TextView metaView = UiKit.caption(labels, meta(mod, info));
+        metaView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+        metaView.setMaxLines(1);
+        metaView.setEllipsize(TextUtils.TruncateAt.END);
+        metaView.setIncludeFontPadding(false);
+        metaView.setLineSpacing(0f, 1.0f);
+        if (metaView.getLayoutParams() instanceof LinearLayout.LayoutParams) {
+            ((LinearLayout.LayoutParams) metaView.getLayoutParams()).topMargin = UiKit.dp(this, 1);
+        }
 
         SwitchCompat toggle = new SwitchCompat(this);
         toggle.setChecked(mod.enabled);
         toggle.setContentDescription(mod.name);
         toggle.setEnabled(!busy);
+        toggle.setScaleX(0.85f);
+        toggle.setScaleY(0.85f);
+        toggle.setMinimumHeight(0);
+        toggle.setMinWidth(0);
         toggle.setOnCheckedChangeListener((button, checked) -> {
             mod.enabled = checked;
             if (checked) {
@@ -345,47 +376,80 @@ public class ModManagerActivity extends Activity {
             }
             changed();
         });
-        head.addView(toggle);
+        head.addView(toggle, new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, UiKit.dp(this, 30)));
 
-        addProblemChips(card, mod, 4);
+        addProblemChips(card, mod, 3);
         if (forOtherGame(info)) {
             UiKit.button(card, UiKit.BTN_TONAL, R.drawable.ic_gzh_folder, moveLabel(),
                 () -> moveToOtherGame(mod)).setEnabled(!busy);
         }
-        if (mod.enabled && analyzed && !hasProblem(mod)) {
-            UiKit.chip(card, R.drawable.ic_gzh_check, getString(R.string.mods_card_ok),
-                R.color.gzh_status_ok, R.color.gzh_surface_container_high);
-        }
 
-        if (!mod.description.isEmpty()) {
-            TextView description = UiKit.supporting(card, mod.description);
-            description.setMaxLines(3);
+        LinearLayout bottom = new LinearLayout(this);
+        bottom.setOrientation(LinearLayout.HORIZONTAL);
+        bottom.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams bottomParams = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        bottomParams.topMargin = UiKit.dp(this, 3);
+        card.addView(bottom, bottomParams);
+
+        LinearLayout leftInfo = new LinearLayout(this);
+        leftInfo.setOrientation(LinearLayout.HORIZONTAL);
+        leftInfo.setGravity(Gravity.CENTER_VERTICAL);
+        bottom.addView(leftInfo, new LinearLayout.LayoutParams(0,
+            LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        if (mod.enabled && analyzed && !hasProblem(mod)) {
+            TextView okChip = UiKit.chip(leftInfo, R.drawable.ic_gzh_check, getString(R.string.mods_card_ok),
+                R.color.gzh_status_ok, R.color.gzh_surface_container_high);
+            okChip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+            okChip.setPadding(UiKit.dp(this, 7), UiKit.dp(this, 2), UiKit.dp(this, 7), UiKit.dp(this, 2));
+            okChip.setMaxLines(1);
+            if (okChip.getLayoutParams() instanceof LinearLayout.LayoutParams) {
+                ((LinearLayout.LayoutParams) okChip.getLayoutParams()).topMargin = 0;
+            }
+        } else if (!mod.description.isEmpty()) {
+            TextView description = UiKit.supporting(leftInfo, mod.description);
+            description.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+            description.setMaxLines(1);
             description.setEllipsize(TextUtils.TruncateAt.END);
+            description.setIncludeFontPadding(false);
+            description.setLineSpacing(0f, 1.0f);
+            if (description.getLayoutParams() instanceof LinearLayout.LayoutParams) {
+                ((LinearLayout.LayoutParams) description.getLayoutParams()).topMargin = 0;
+            }
         }
 
         LinearLayout tools = new LinearLayout(this);
         tools.setOrientation(LinearLayout.HORIZONTAL);
         tools.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams toolParams = new LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        toolParams.topMargin = UiKit.dp(this, 8);
-        card.addView(tools, toolParams);
-        View up = UiKit.iconButton(this, R.drawable.ic_gzh_chevron, getString(R.string.mods_move_up),
-            () -> move(index, -1));
+        bottom.addView(tools, new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        View up = compactIcon(UiKit.iconButton(this, R.drawable.ic_gzh_chevron, getString(R.string.mods_move_up),
+            () -> move(index, -1)));
         up.setRotation(-90f);
         up.setEnabled(!busy && index > 0);
         up.setAlpha(up.isEnabled() ? 1f : 0.35f);
         tools.addView(up);
-        View down = UiKit.iconButton(this, R.drawable.ic_gzh_chevron, getString(R.string.mods_move_down),
-            () -> move(index, 1));
+        View down = compactIcon(UiKit.iconButton(this, R.drawable.ic_gzh_chevron, getString(R.string.mods_move_down),
+            () -> move(index, 1)));
         down.setRotation(90f);
         down.setEnabled(!busy && index < mods.size() - 1);
         down.setAlpha(down.isEnabled() ? 1f : 0.35f);
         tools.addView(down);
-        tools.addView(UiKit.iconButton(this, R.drawable.ic_gzh_info, getString(R.string.mods_details_button),
-            () -> showPage(mod)));
-        tools.addView(UiKit.iconButton(this, R.drawable.ic_gzh_trash, getString(R.string.mods_delete_button),
-            () -> confirmDelete(mod)));
+        tools.addView(compactIcon(UiKit.iconButton(this, R.drawable.ic_gzh_info, getString(R.string.mods_details_button),
+            () -> showPage(mod))));
+        tools.addView(compactIcon(UiKit.iconButton(this, R.drawable.ic_gzh_trash, getString(R.string.mods_delete_button),
+            () -> confirmDelete(mod))));
+    }
+
+    private View compactIcon(View btn) {
+        int size = UiKit.dp(this, 30);
+        int pad = UiKit.dp(this, 6);
+        btn.setPadding(pad, pad, pad, pad);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(size, size);
+        lp.setMarginStart(UiKit.dp(this, 4));
+        btn.setLayoutParams(lp);
+        return btn;
     }
 
     private void addProblemChips(LinearLayout parent, ModManager.Mod mod, int maxLines) {
@@ -393,8 +457,13 @@ public class ModManagerActivity extends Activity {
             if (p.mod == mod) {
                 int color = p.level == ModAnalysis.LEVEL_RED ? R.color.gzh_status_error
                     : p.level == ModAnalysis.LEVEL_AMBER ? R.color.gzh_status_warn : R.color.gzh_on_surface_variant;
-                UiKit.chip(parent, R.drawable.ic_gzh_info, p.text, color, R.color.gzh_surface_container_high)
-                    .setMaxLines(maxLines);
+                TextView pChip = UiKit.chip(parent, R.drawable.ic_gzh_info, p.text, color, R.color.gzh_surface_container_high);
+                pChip.setMaxLines(maxLines);
+                pChip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+                pChip.setPadding(UiKit.dp(this, 8), UiKit.dp(this, 3), UiKit.dp(this, 8), UiKit.dp(this, 3));
+                if (pChip.getLayoutParams() instanceof LinearLayout.LayoutParams) {
+                    ((LinearLayout.LayoutParams) pChip.getLayoutParams()).topMargin = UiKit.dp(this, 4);
+                }
             }
         }
     }
@@ -445,7 +514,7 @@ public class ModManagerActivity extends Activity {
     private View picture(ModManager.Mod mod, int sizeDp) {
         int size = UiKit.dp(this, sizeDp);
         GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(UiKit.dp(this, 12));
+        bg.setCornerRadius(UiKit.dp(this, sizeDp <= 40 ? 8 : 12));
         bg.setColor(UiKit.color(this, R.color.gzh_surface_container_high));
         Bitmap bitmap = mod.picture == null ? null : decode(mod.picture, size);
         if (bitmap != null) {
