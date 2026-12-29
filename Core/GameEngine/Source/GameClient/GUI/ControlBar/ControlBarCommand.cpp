@@ -50,6 +50,16 @@
 #include "GameLogic/Module/SpecialAbilityUpdate.h"
 #include "GameLogic/Module/VeterancyGainCreate.h"
 #include "GameLogic/Module/HackInternetAIUpdate.h"
+#if RTS_ZEROHOUR
+#include "GameLogic/Module/MunitionMagazineUpdate.h"
+#endif
+
+#if RTS_ZEROHOUR
+class GameWindow;
+class CommandButton;
+class Object;
+static void updateMunitionCountText( GameWindow *win, const CommandButton *command, Object *obj );	// Hypersonic @feature (D-039)
+#endif
 #include "GameLogic/Weapon.h"
 
 #include "GameClient/InGameUI.h"
@@ -574,6 +584,99 @@ static Bool isBuilderCommandSet( const CommandSet *commandSet )
 }
 
 //-------------------------------------------------------------------------------------------------
+/** Hypersonic @feature (D-091, owner 01/10/2026) Hold a unit-build button to buy repeatedly.
+
+	Owner: "long press on an item = buy multiple", repeat while held. A factory's command buttons
+	trigger on the press (ControlBar.wnd: ON_MOUSE_DOWN), so the touch-down has already bought
+	one, exactly as a tap does. Held past TOUCH_BUILD_REPEAT_DELAY_MS, the button is pressed
+	again, then every TOUCH_BUILD_REPEAT_INTERVAL_MS, until the finger lifts.
+
+	A repeat is a GWM_LEFT_DOWN sent to the button -- the input the window manager delivers for
+	a click -- so it plays the click, reaches processCommandUI through GBM_SELECTED and sends the
+	same MSG_QUEUE_UNIT_CREATE, with the same money, queue, parking and unit-cap checks and their
+	messages. Nothing here touches the logic, so replays and network games see ordinary clicks.
+
+	Repeats stop for the rest of the hold when:
+	- the button is no longer the unit-build button the hold started on, or its window is
+	  hidden or disabled (the bar was rebuilt, the factory sold, died or was deselected);
+	- a press is refused: canMakeUnit() is asked first, the same question processCommandUI asks,
+	  and a refused press is still sent once so the player gets the stock feedback ("not enough
+	  money", "queue full") -- then no more.
+	Only on touch: m_touchHoldActive is set by the touch layer alone. A hold that starts on any
+	other button never repeats; m_touchHoldOnUnitBuild tells the touch layer not to treat the
+	release of a buying hold as a "read the description" cancel. */
+//-------------------------------------------------------------------------------------------------
+void ControlBar::updateTouchRepeatBuild()
+{
+	enum { TOUCH_BUILD_REPEAT_DELAY_MS = 300, TOUCH_BUILD_REPEAT_INTERVAL_MS = 100 };
+
+	if( !m_touchHoldActive || m_touchRepeatStopped || TheWindowManager == nullptr || TheBuildAssistant == nullptr )
+		return;
+
+	Object *factory = m_currentSelectedDrawable ? m_currentSelectedDrawable->getObject() : nullptr;
+
+	// First frame of the hold: was it pressed on a unit-build button of the selected factory?
+	// Hit-tested once, at the press point; from then on the window itself is checked, since a
+	// command window survives the bar's rebuilds while what it shows may change.
+	if( !m_touchRepeatChecked )
+	{
+		m_touchRepeatChecked = TRUE;
+		m_touchRepeatStopped = TRUE;	// unless proven otherwise below
+
+		// getWindowForInputAt: the window the press itself was routed to (GameWindowManager.h).
+		GameWindow *win = TheWindowManager->getWindowForInputAt( m_touchHoldPoint.x, m_touchHoldPoint.y );
+		Bool isCommandWindow = FALSE;
+		for( Int i = 0; win != nullptr && i < MAX_COMMANDS_PER_SET; ++i )
+			if( m_commandWindows[ i ] == win )
+				isCommandWindow = TRUE;
+		if( !isCommandWindow || win->winGetInputFunc() != GadgetPushButtonInput )
+			return;
+
+		const CommandButton *button = (const CommandButton *)GadgetButtonGetData( win );
+		if( button == nullptr || button->getCommandType() != GUI_COMMAND_UNIT_BUILD ||
+				button->getThingTemplate() == nullptr || factory == nullptr ||
+				m_currContext == CB_CONTEXT_MULTI_SELECT )
+			return;
+
+		m_touchRepeatWindow = win;
+		m_touchRepeatButton = button;
+		m_touchRepeatFactory = factory->getID();
+		m_touchRepeatNextMs = m_touchHoldStartMs + TOUCH_BUILD_REPEAT_DELAY_MS;
+		m_touchHoldOnUnitBuild = TRUE;
+		// The press itself was refused (its message is already on screen): nothing to repeat.
+		m_touchRepeatStopped = ( TheBuildAssistant->canMakeUnit( factory, button->getThingTemplate() ) != CANMAKE_OK );
+		return;
+	}
+
+	GameWindow *win = m_touchRepeatWindow;
+	if( win == nullptr || factory == nullptr || factory->getID() != m_touchRepeatFactory ||
+			m_currContext == CB_CONTEXT_MULTI_SELECT ||
+			win->winIsHidden() || !win->winGetEnabled() ||
+			(const CommandButton *)GadgetButtonGetData( win ) != m_touchRepeatButton )
+	{
+		m_touchRepeatStopped = TRUE;
+		return;
+	}
+
+	const UnsignedInt now = timeGetTime();
+	if( (Int)( now - m_touchRepeatNextMs ) < 0 )
+		return;
+
+	const Bool refused = TheBuildAssistant->canMakeUnit( factory, m_touchRepeatButton->getThingTemplate() ) != CANMAKE_OK;
+	TheWindowManager->winSendInputMsg( win, GWM_LEFT_DOWN, SHORTTOLONG( m_touchHoldPoint.x, m_touchHoldPoint.y ), 0 );
+
+	if( refused )
+		m_touchRepeatStopped = TRUE;
+	else
+	{
+		// on the schedule, so frame steps do not stretch 0.1 s; after a stall, from now (no burst)
+		m_touchRepeatNextMs += TOUCH_BUILD_REPEAT_INTERVAL_MS;
+		if( (Int)( m_touchRepeatNextMs - now ) <= 0 )
+			m_touchRepeatNextMs = now + TOUCH_BUILD_REPEAT_INTERVAL_MS;
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
 /** GeneralsX @feature Android port 24/09/2026, extended 05/10/2026 The touch order buttons the
 	current selection can use, in the order they are laid out: force attack (a weapon), waypoints
 	(something that moves), then scatter and formation (two or more units that move -- what the
@@ -599,14 +702,17 @@ Int ControlBar::collectTouchOrderButtons( const CommandButton *out[], Int maxCou
 			++movers;
 	}
 
-	const CommandButton *wanted[ 4 ];
+	const CommandButton *wanted[ 5 ];
 	wanted[ 0 ] = canAttack ? m_touchForceAttackButton : nullptr;
 	wanted[ 1 ] = movers > 0 ? m_touchWaypointButton : nullptr;
 	wanted[ 2 ] = movers > 1 ? m_touchScatterButton : nullptr;
 	wanted[ 3 ] = movers > 1 ? m_touchFormationButton : nullptr;
+	// Hypersonic @feature (D-091, owner 01/10/2026) Select All (the Q key) comes with them: shown whenever
+	// force attack or waypoints is.
+	wanted[ 4 ] = ( wanted[ 0 ] != nullptr || wanted[ 1 ] != nullptr ) ? m_touchSelectAllButton : nullptr;
 
 	Int count = 0;
-	for( Int b = 0; b < 4 && count < maxCount; ++b )
+	for( Int b = 0; b < 5 && count < maxCount; ++b )
 		if( wanted[ b ] != nullptr )
 			out[ count++ ] = wanted[ b ];
 	return count;
@@ -681,8 +787,8 @@ static ObjectID orderPageKey()
 //-------------------------------------------------------------------------------------------------
 void ControlBar::addTouchOrderButtons( const CommandSet *commandSet )
 {
-	const CommandButton *wanted[ 4 ];
-	const Int count = collectTouchOrderButtons( wanted, 4 );
+	const CommandButton *wanted[ 5 ];
+	const Int count = collectTouchOrderButtons( wanted, 5 );
 	if( count == 0 )
 	{
 		m_orderPageObject = INVALID_ID;
@@ -759,7 +865,7 @@ void ControlBar::addTouchOrderButtons( const CommandSet *commandSet )
 			if( m_commandWindows[ i ] )
 				m_commandWindows[ i ]->winHide( TRUE );
 
-		const CommandButton *pageTwo[ 5 ];
+		const CommandButton *pageTwo[ 6 ];
 		Int pageTwoCount = 0;
 		if( overflow != nullptr )
 			pageTwo[ pageTwoCount++ ] = overflow;
@@ -1179,6 +1285,11 @@ void ControlBar::updateContextCommand()
 			GadgetButtonDrawOverlayImage( win, image );
 		}
 
+#if RTS_ZEROHOUR
+		// Hypersonic @feature launch facility stock on its buttons (D-039)
+		updateMunitionCountText( win, command, obj );
+#endif
+
 		//
 		// for check-like commands we will keep the push button "pushed" or "unpushed" depending
 		// on the current running status of the command
@@ -1208,6 +1319,44 @@ void ControlBar::updateContextCommand()
 //	repopulateBuildTooltipLayout();
 
 }
+
+#if RTS_ZEROHOUR
+//-------------------------------------------------------------------------------------------------
+// Hypersonic @feature Launch facilities (D-039): the facility's build buttons show how many of that munition
+// wait in its magazine, its launch buttons how many are ready on its launchers. Every other button keeps the
+// empty text it always has (command buttons never carry text otherwise).
+static void updateMunitionCountText( GameWindow *win, const CommandButton *command, Object *obj )
+{
+	Int count = -1;
+	if( obj && command )
+	{
+		if( command->getCommandType() == GUI_COMMAND_UNIT_BUILD && command->getThingTemplate() )
+		{
+			for( BehaviorModule **m = obj->getBehaviorModules(); *m; ++m )
+			{
+				MunitionMagazineInterface *magazine = (*m)->getMunitionMagazineInterface();
+				if( magazine && magazine->storesMunition( command->getThingTemplate() ) )
+				{
+					count = magazine->getStoredCount( command->getThingTemplate() );
+					break;
+				}
+			}
+		}
+		else if( command->getCommandType() == GUI_COMMAND_SPECIAL_POWER && command->getSpecialPowerTemplate() )
+		{
+			SpecialPowerModuleInterface *mod = obj->getSpecialPowerModule( command->getSpecialPowerTemplate() );
+			if( mod )
+				count = mod->getShortcutReadyCount();
+		}
+	}
+
+	UnicodeString text;
+	if( count > 0 )
+		text.format( L"%d", count );
+	if( win->winGetInstanceData()->getText() != text )
+		GadgetButtonSetText( win, text );
+}
+#endif
 
 //-------------------------------------------------------------------------------------------------
 const Image* ControlBar::calculateVeterancyOverlayForThing( const ThingTemplate *thingTemplate )
@@ -1340,6 +1489,8 @@ CommandAvailability ControlBar::getCommandAvailability( const CommandButton *com
 		return COMMAND_AVAILABLE;
 	if( command == m_touchFormationButton && command != nullptr )
 		return isSelectionInFormation() ? COMMAND_ACTIVE : COMMAND_AVAILABLE;
+	if( command != nullptr && command == m_touchSelectAllButton )	// Hypersonic (D-091): like the Q key, always usable
+		return COMMAND_AVAILABLE;
 
 	//If we modify the button (like a gadget clock overlay), then sometimes we may wish to apply it to a specific different button.
 	//But if we don't specify anything (default), then make them the same.

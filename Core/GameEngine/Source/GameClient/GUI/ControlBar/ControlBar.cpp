@@ -1049,10 +1049,19 @@ ControlBar::ControlBar()
 	m_showBuildToolTipLayout = FALSE;
 	m_touchHoldActive = FALSE;
 	m_touchHoldPoint.x = m_touchHoldPoint.y = 0;
+	m_touchHoldStartMs = 0;
+	m_touchRepeatNextMs = 0;
+	m_touchRepeatWindow = nullptr;
+	m_touchRepeatButton = nullptr;
+	m_touchRepeatFactory = INVALID_ID;
+	m_touchRepeatChecked = FALSE;
+	m_touchRepeatStopped = FALSE;
+	m_touchHoldOnUnitBuild = FALSE;
 	m_touchForceAttackButton = nullptr;
 	m_touchWaypointButton = nullptr;
 	m_touchScatterButton = nullptr;
 	m_touchFormationButton = nullptr;
+	m_touchSelectAllButton = nullptr;
 	m_touchBuilderMoreButton = nullptr;
 	m_touchBuilderBackButton = nullptr;
 	m_orderPageObject = INVALID_ID;
@@ -1774,6 +1783,10 @@ void ControlBar::update()
 			m_showBuildToolTipLayout = TRUE;
 		}
 	}
+
+	// Hypersonic @feature (D-091, owner 01/10/2026) Hold a unit-build button to buy repeatedly.
+	// Independent of the description above, which keeps showing while the finger is held.
+	updateTouchRepeatBuild();
 #endif
 
 	if( !m_buildToolTipLayout->isHidden())
@@ -1788,6 +1801,12 @@ void ControlBar::update()
 	}*/
 
 	updateSpecialPowerShortcut();
+
+	// Hypersonic @feature (D-046): an armed launch salvo ends by itself once nothing of that type is ready.
+	const CommandButton *armedCommand = TheInGameUI->getGUICommand();
+	if( isStickyLaunchCommand( armedCommand ) && countReadyLaunches( armedCommand ) <= 0 )
+		TheInGameUI->setGUICommand( nullptr );
+
 	// if we're an observer, don't do the complete update
 	if( m_isObserverCommandBar)
 	{
@@ -2865,6 +2884,18 @@ void ControlBar::setControlCommand( GameWindow *button, const CommandButton *com
 
 	setCommandBarBorder(button, commandButton->getCommandButtonMappedBorderType());
 
+	// Hypersonic @feature upgrade badge (Generals Hypersonic D-099)
+	// Every upgrade command button (player or object upgrade, any faction; not science purchases,
+	// powers or cancel buttons) gets the IR_UpgradeBadge image over its top-right corner. Client-side
+	// only; without the image (no mod) nothing is drawn.
+	{
+		GUICommandType type = commandButton->getCommandType();
+		const Image *badge = nullptr;
+		if( ( type == GUI_COMMAND_PLAYER_UPGRADE || type == GUI_COMMAND_OBJECT_UPGRADE ) && TheMappedImageCollection )
+			badge = TheMappedImageCollection->findImageByName( "IR_UpgradeBadge" );
+		GadgetButtonDrawBadgeImage( button, badge );
+	}
+
 	if (TheHotKeyManager)
 	{
 		AsciiString hotKey =	TheHotKeyManager->searchHotKey(commandButton->getTextLabel());
@@ -2903,6 +2934,29 @@ void CommandButton::initTouchModeButton( GUICommandType command, const char *tex
 	m_buttonImageName = buttonImageName;
 	m_commandButtonBorder = COMMAND_BUTTON_BORDER_ACTION;
 	cacheButtonImage();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** GeneralsX @feature Android port 06/09/2026 Where a finger is held on the UI (TouchInput).
+	Hypersonic @feature (D-091, owner 01/10/2026) A new hold also starts a fresh repeat-build
+	state (updateTouchRepeatBuild): the time of the touch-down, nothing looked at yet. */
+//-------------------------------------------------------------------------------------------------
+void ControlBar::setTouchHoldPoint( Int x, Int y, Bool held )
+{
+	if( held && !m_touchHoldActive )
+	{
+		m_touchHoldStartMs = timeGetTime();
+		m_touchRepeatNextMs = 0;
+		m_touchRepeatWindow = nullptr;
+		m_touchRepeatButton = nullptr;
+		m_touchRepeatFactory = INVALID_ID;
+		m_touchRepeatChecked = FALSE;
+		m_touchRepeatStopped = FALSE;
+		m_touchHoldOnUnitBuild = FALSE;
+	}
+	m_touchHoldActive = held;
+	m_touchHoldPoint.x = x;
+	m_touchHoldPoint.y = y;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2990,6 +3044,20 @@ void ControlBar::initTouchModeButtons()
 		m_touchFormationButton = formation;
 	else
 		fprintf(stderr, "[touchmodes] GXFormation image missing; no formation button\n");
+
+	// Hypersonic @feature (D-091, owner 01/10/2026) Select All, the Q key. The game has no
+	// select-all picture; SSHordeTraining -- the ranks of soldiers of the Red Guard Training
+	// promotion, shown on the General's promotion screen and never on the command bar -- is the
+	// closest stock picture of "the whole army". Strings in GameText.cpp (GX:SelectAll).
+	CommandButton *selectAll = newCommandButton( "GX_Command_TouchSelectAll" );
+	selectAll->initTouchModeButton( GUI_COMMAND_GX_SELECT_ALL,
+																	"GX:SelectAll", "GX:ToolTipSelectAll", "SSHordeTraining" );
+	m_touchSelectAllButton = selectAll;
+	if( m_touchSelectAllButton->getButtonImage() == nullptr )
+	{
+		fprintf(stderr, "[touchmodes] SSHordeTraining image missing; no select-all button\n");
+		m_touchSelectAllButton = nullptr;
+	}
 
 	// GeneralsX @feature Android port 27/09/2026 The page arrows (addTouchOrderButtons): a cyan
 	// down arrow for "more orders", an up arrow for "back". Both pictures are drawn by the
@@ -4216,7 +4284,13 @@ void ControlBar::drawSpecialPowerShortcutMultiplierText()
 			{
 				numReady = ThePlayerList->getLocalPlayer()->countReadyShortcutSpecialPowersOfType( spTemplate->getSpecialPowerType() );
 			}
-			if( numReady > 1 ) // Lorenzen changed... Displaying a "1" is superfluous
+			Bool showSingle = FALSE;
+#if RTS_ZEROHOUR
+			// Hypersonic @feature Launch facility buttons (D-039) count loaded munitions: show every count, 1 too.
+			if( spTemplate && spTemplate->getSpecialPowerType() >= SPECIAL_MUNITION_LAUNCH_1 && spTemplate->getSpecialPowerType() <= SPECIAL_MUNITION_LAUNCH_8 )	// D-245: 7 = Qadr, D-300: 8 = Gaza
+				showSingle = TRUE;
+#endif
+			if( numReady > 1 || (showSingle && numReady == 1) ) // Lorenzen changed... Displaying a "1" is superfluous
 			{
 				UnicodeString unibuffer;
 				unibuffer.format( L"%d", numReady );
@@ -4237,6 +4311,61 @@ void ControlBar::drawSpecialPowerShortcutMultiplierText()
 	}
 }
 
+//-------------------------------------------------------------------------------------------------
+// Hypersonic @feature Launch buttons (D-046): the facility and side-bar buttons of a MunitionLaunchPower keep
+// their targeting mode after a launch, so each further click fires the next ready munition of that type.
+//-------------------------------------------------------------------------------------------------
+Bool ControlBar::isStickyLaunchCommand( const CommandButton *command )
+{
+#if RTS_ZEROHOUR
+	if( command == nullptr )
+		return FALSE;
+	if( command->getCommandType() != GUI_COMMAND_SPECIAL_POWER && command->getCommandType() != GUI_COMMAND_SPECIAL_POWER_FROM_SHORTCUT )
+		return FALSE;
+	const SpecialPowerTemplate *spTemplate = command->getSpecialPowerTemplate();
+	if( spTemplate == nullptr )
+		return FALSE;
+	SpecialPowerType type = spTemplate->getSpecialPowerType();
+	return type >= SPECIAL_MUNITION_LAUNCH_1 && type <= SPECIAL_MUNITION_LAUNCH_8;	// D-245: 7 = Qadr, D-300: 8 = Gaza
+#else
+	return FALSE;
+#endif
+}
+
+//-------------------------------------------------------------------------------------------------
+// Hypersonic @feature (D-046): the ready count the button shows. The side-bar button counts every facility of
+// the local player; the facility button counts the selected facilities (the ones its launch is sent to).
+//-------------------------------------------------------------------------------------------------
+Int ControlBar::countReadyLaunches( const CommandButton *command )
+{
+#if RTS_ZEROHOUR
+	Player *player = ThePlayerList->getLocalPlayer();
+	if( player == nullptr || !isStickyLaunchCommand( command ) )
+		return 0;
+
+	const SpecialPowerTemplate *spTemplate = command->getSpecialPowerTemplate();
+	if( command->getCommandType() == GUI_COMMAND_SPECIAL_POWER_FROM_SHORTCUT )
+		return player->countReadyShortcutSpecialPowersOfType( spTemplate->getSpecialPowerType() );
+
+	Int count = 0;
+	const DrawableList *selected = TheInGameUI->getAllSelectedDrawables();
+	for( DrawableListCIt it = selected->begin(); it != selected->end(); ++it )
+	{
+		const Object *obj = (*it) ? (*it)->getObject() : nullptr;
+		if( obj == nullptr || obj->getControllingPlayer() != player || obj->isDisabled() || obj->isEffectivelyDead() )
+			continue;
+		SpecialPowerModuleInterface *mod = obj->getSpecialPowerModule( spTemplate );
+		Int ready = mod ? mod->getShortcutReadyCount() : 0;
+		if( ready > 0 )
+			count += ready;
+	}
+	return count;
+#else
+	return 0;
+#endif
+}
+
+//-------------------------------------------------------------------------------------------------
 void ControlBar::animateSpecialPowerShortcut( Bool isOn )
 {
 	if(!m_specialPowerShortcutParent || !m_animateWindowManagerForGenShortcuts || !m_currentlyUsedSpecialPowersButtons)

@@ -234,6 +234,11 @@ enum GUICommandType CPP_11(: Int)
 	// so the logic sees exactly what a keyboard player's game sends.
 	GUI_COMMAND_GX_SCATTER,
 	GUI_COMMAND_GX_FORMATION,
+	// Hypersonic @feature (D-091, owner 01/10/2026) Select All as a button, for a touchscreen
+	// that has no Q key. Built in code like GX_FORCE_ATTACK; pressing it appends the same
+	// MSG_META_SELECT_ALL the key's CommandMap entry (SELECT_ALL) produces, so CommandXlat
+	// selects exactly what Q selects. UI only: nothing new reaches the logic.
+	GUI_COMMAND_GX_SELECT_ALL,
 
 	// add more commands here, don't forget to update the string command list below too ...
 
@@ -292,6 +297,7 @@ static const char *const TheGuiCommandNames[] =
 	"GX_BUILDER_PAGE",
 	"GX_SCATTER",
 	"GX_FORMATION",
+	"GX_SELECT_ALL",
 
 	nullptr
 };
@@ -446,7 +452,8 @@ enum {
 			};
 enum { MAX_STRUCTURE_INVENTORY_BUTTONS = 10 }; // there are this many physical buttons in "inventory" windows for structures
 enum { MAX_BUILD_QUEUE_BUTTONS = 9 };// physical button count for the build queue
-enum { MAX_SPECIAL_POWER_SHORTCUTS = 11};
+// Hypersonic @feature Iran has 14 side-bar buttons (8 powers + 6 launch buttons, D-040); stock bars use at most 11.
+enum { MAX_SPECIAL_POWER_SHORTCUTS = 16};
 class CommandSet : public Overridable
 {
 
@@ -679,6 +686,7 @@ enum ControlBarStages CPP_11(: Int)
 //-------------------------------------------------------------------------------------------------
 class ControlBar : public SubsystemInterface
 {
+	friend class HypersonicScenario;	///< Hypersonic (D-246 test harness): presses command buttons the player's way
 
 public:
 
@@ -820,6 +828,10 @@ public:
 	void triggerRadarAttackGlow();
 
 	void drawSpecialPowerShortcutMultiplierText();
+
+	// Hypersonic @feature Launch buttons stay in targeting mode for a salvo (D-046). Client-side only.
+	static Bool isStickyLaunchCommand( const CommandButton *command );	///< a MunitionLaunchPower button
+	static Int countReadyLaunches( const CommandButton *command );		///< ready munitions that button can fire
 
 protected:
 	void updateRadarAttackGlow ();
@@ -1029,6 +1041,21 @@ protected:
 	Bool m_touchHoldActive;
 	ICoord2D m_touchHoldPoint;
 
+	// Hypersonic @feature (D-091, owner 01/10/2026) Hold a unit-build button to buy repeatedly
+	// (updateTouchRepeatBuild). The press itself buys one, as a tap does; held past
+	// TOUCH_BUILD_REPEAT_DELAY_MS the button is pressed again, then every
+	// TOUCH_BUILD_REPEAT_INTERVAL_MS, until the finger lifts, the button changes or a press is
+	// refused. Each repeat is a GWM_LEFT_DOWN on the button, the same input a click delivers.
+	UnsignedInt m_touchHoldStartMs;									///< timeGetTime() at the touch-down
+	UnsignedInt m_touchRepeatNextMs;								///< when the next repeat press is due
+	GameWindow *m_touchRepeatWindow;								///< the command window being repeated, or null
+	const CommandButton *m_touchRepeatButton;				///< the unit-build button it showed at the press
+	ObjectID m_touchRepeatFactory;									///< the factory selected at the press
+	Bool m_touchRepeatChecked;											///< this hold's button has been looked at
+	Bool m_touchRepeatStopped;											///< no more repeats for this hold
+	Bool m_touchHoldOnUnitBuild;										///< this hold started on a unit-build button
+	void updateTouchRepeatBuild();
+
 	// GeneralsX @feature Android port 24/09/2026 Ctrl and Alt for a touchscreen (issue #25).
 	// A mouse player holds Ctrl to force-attack and Alt to queue waypoints; a finger has no
 	// modifier keys, so these two buttons switch the same InGameUI modes instead. Built in
@@ -1039,6 +1066,9 @@ protected:
 	// GeneralsX @feature Android port 05/10/2026 X and Ctrl+F (issue #25), for two or more units.
 	const CommandButton *m_touchScatterButton;
 	const CommandButton *m_touchFormationButton;
+	// Hypersonic @feature (D-091, owner 01/10/2026) Select All (the Q key), shown with the two
+	// buttons above; see GUI_COMMAND_GX_SELECT_ALL.
+	const CommandButton *m_touchSelectAllButton;
 	void initTouchModeButtons();
 	Int collectTouchOrderButtons( const CommandButton *out[], Int maxCount ) const;
 	Bool isSelectionInFormation() const;
@@ -1056,12 +1086,10 @@ protected:
 	void addTouchOrderButtons( const CommandSet *commandSet );
 public:
 	void toggleOrderPage();
-	void setTouchHoldPoint( Int x, Int y, Bool held )
-	{
-		m_touchHoldActive = held;
-		m_touchHoldPoint.x = x;
-		m_touchHoldPoint.y = y;
-	}
+	void setTouchHoldPoint( Int x, Int y, Bool held );
+	// Hypersonic @feature (D-091, owner 01/10/2026) TRUE when the current (or just released)
+	// hold started on a unit-build button: the hold was buying, not reading a description.
+	Bool isTouchHoldOnUnitBuild() const { return m_touchHoldOnUnitBuild; }
 
 	void showBuildTooltipLayout( GameWindow *cmdButton );
 	void hideBuildTooltipLayout();
