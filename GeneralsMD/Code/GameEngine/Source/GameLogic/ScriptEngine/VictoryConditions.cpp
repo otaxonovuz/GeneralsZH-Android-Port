@@ -186,6 +186,30 @@ void VictoryConditions::update()
 		if (!multipleAlliancesExist())
 		{
 			m_singleAllianceRemaining = true; // don't check again
+			{
+				KindOfMaskType diagMask;
+				diagMask.set(KINDOF_MP_COUNT_FOR_VICTORY);
+				Player *localP = (m_localSlotNum >= 0 && m_localSlotNum < MAX_PLAYER_COUNT) ? m_players[m_localSlotNum] : nullptr;
+				fprintf(stderr, "[VICTORY_DIAG] singleAllianceRemaining frame=%u localSlot=%d isObs=%d\n",
+					(unsigned)TheGameLogic->getFrame(), (int)m_localSlotNum, m_isObserver ? 1 : 0);
+				for (Int di = 0; di < MAX_PLAYER_COUNT; ++di)
+				{
+					Player *dp = m_players[di];
+					if (!dp) continue;
+					const Int relL = (localP && dp->getDefaultTeam()) ? (Int)localP->getRelationship(dp->getDefaultTeam()) : -1;
+					const Int relR = (localP && localP->getDefaultTeam()) ? (Int)dp->getRelationship(localP->getDefaultTeam()) : -1;
+					fprintf(stderr, "[VICTORY_DIAG]   slot=%d idx=%d side='%s' def=%d bldMask=%d bldAll=%d units=%d obj=%d defTeam=%d relL=%d relR=%d dead=%d\n",
+						(int)di, (int)dp->getPlayerIndex(), dp->getSide().str(),
+						hasSinglePlayerBeenDefeated(dp) ? 1 : 0,
+						dp->hasAnyBuildings(diagMask) ? 1 : 0,
+						dp->hasAnyBuildings() ? 1 : 0,
+						dp->hasAnyUnits() ? 1 : 0,
+						dp->hasAnyObjects() ? 1 : 0,
+						dp->getDefaultTeam() ? 1 : 0,
+						relL, relR, dp->isPlayerDead() ? 1 : 0);
+				}
+				fflush(stderr);
+			}
 			m_endFrame = TheGameLogic->getFrame();
 
 			Player* victoriousPlayer = findFirstUndefeatedPlayer();

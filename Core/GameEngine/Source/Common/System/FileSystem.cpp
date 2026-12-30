@@ -49,7 +49,9 @@
 #include "Common/file.h"
 #include "Common/FileSystem.h"
 
+#include "Common/ArchiveFile.h"
 #include "Common/ArchiveFileSystem.h"
+#include "Common/GXManagedMods.h"
 #include "Common/GameAudio.h"
 #include "Common/LocalFileSystem.h"
 #include "Common/PerfTimer.h"
@@ -172,10 +174,44 @@ void		FileSystem::reset()
 // FileSystem::open
 //============================================================================
 
+// Managed mod archives (e.g. mods/Hypersonic/Hypersonic.big) must beat loose retail files
+// such as Data\Scripts\SkirmishScripts.scb and Data\Scripts\MultiplayerScripts.scb.
+static Bool gxFileIsInManagedMod(const Char *filename)
+{
+#if defined(__ANDROID__)
+	if (filename == nullptr || TheArchiveFileSystem == nullptr || GXManagedMods::folders().empty())
+		return FALSE;
+	ArchiveFile *archive = TheArchiveFileSystem->getArchiveFile(AsciiString(filename));
+	if (archive == nullptr)
+		return FALSE;
+	return GXManagedMods::contains(archive->getName().str())
+		|| GXManagedMods::contains(archive->getPath().str());
+#else
+	(void)filename;
+	return FALSE;
+#endif
+}
+
 File*		FileSystem::openFile( const Char *filename, Int access, size_t bufferSize, FileInstance instance )
 {
 	USE_PERF_TIMER(FileSystem)
 	File *file = nullptr;
+	if ( instance == 0 && (access & (File::WRITE | File::APPEND | File::CREATE | File::TRUNCATE)) == 0
+		&& gxFileIsInManagedMod(filename) )
+	{
+		file = TheArchiveFileSystem->openFile( filename, 0, 0 );
+		if ( file != nullptr )
+		{
+			static const size_t flen = 4;
+			const size_t n = strlen(filename);
+			if (n >= flen && strcasecmp(filename + n - flen, ".scb") == 0)
+			{
+				fprintf(stderr, "[GX-MOD-FS] managed mod override: %s\n", filename);
+				fflush(stderr);
+			}
+			return file;
+		}
+	}
 
 	if ( TheLocalFileSystem != nullptr )
 	{
@@ -303,6 +339,11 @@ Bool FileSystem::getFileInfo(const AsciiString& filename, FileInfo *fileInfo, Fi
 		return FALSE;
 	}
 	memset(fileInfo, 0, sizeof(*fileInfo));
+
+	if (instance == 0 && gxFileIsInManagedMod(filename.str())
+		&& TheArchiveFileSystem->getFileInfo(filename, fileInfo, 0)) {
+		return TRUE;
+	}
 
 	if (TheLocalFileSystem->getFileInfo(filename, fileInfo)) {
 		if (instance == 0) {
