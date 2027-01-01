@@ -53,13 +53,13 @@ final class LocaleHelper {
     // GeneralsX @feature Android port 23/11/2026 Indonesian launcher language ("in", values-in).
     // The picker is a fixed list, so a new locale needs a tag here, a display name in
     // displayNameFor(), and its pack folder in languagePackFor().
-    static final String[] SUPPORTED_TAGS = { "", "en", "uz", "ru", "de", "uk", "es", "zh", "fr", "ko", "pl", "pt-BR", "isv", "ar", "fa", "in" };
+    static final String[] SUPPORTED_TAGS = { "uz", "ru", "en" };
 
     private LocaleHelper() {}
 
     static String getSavedLanguageTag(Context ctx) {
         SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
-        return prefs.getString(PREF_LANGUAGE_TAG, "");
+        return prefs.getString(PREF_LANGUAGE_TAG, "uz");
     }
 
     static void setSavedLanguageTag(Context ctx, String tag) {

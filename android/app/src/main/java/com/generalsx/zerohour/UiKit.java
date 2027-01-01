@@ -58,6 +58,8 @@ import androidx.core.content.ContextCompat;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.button.MaterialButtonToggleGroup;
 import com.google.android.material.card.MaterialCardView;
+import com.google.android.material.shape.CornerFamily;
+import com.google.android.material.shape.ShapeAppearanceModel;
 import com.google.android.material.materialswitch.MaterialSwitch;
 
 final class UiKit {
@@ -201,10 +203,13 @@ final class UiKit {
     static LinearLayout card(LinearLayout parent) {
         Context c = parent.getContext();
         MaterialCardView card = new MaterialCardView(c);
-        card.setRadius(dim(c, R.dimen.gzh_radius_card));
+        card.setShapeAppearanceModel(new ShapeAppearanceModel.Builder()
+            .setAllCorners(CornerFamily.CUT, dp(c, 14))
+            .build());
         card.setCardElevation(0f);
         card.setCardBackgroundColor(color(c, R.color.gzh_surface_container));
-        card.setStrokeWidth(0);
+        card.setStrokeWidth(Math.max(1, dp(c, 1)));
+        card.setStrokeColor(color(c, R.color.gzh_outline_variant));
         card.setUseCompatPadding(false);
         card.setPreventCornerOverlap(false);
 
@@ -346,11 +351,13 @@ final class UiKit {
         Context c = parent.getContext();
         MaterialButton b = new MaterialButton(c);
         b.setText(label);
-        b.setAllCaps(false);
-        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+        b.setAllCaps(true);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
         b.setTypeface(Typeface.DEFAULT_BOLD);
-        b.setLetterSpacing(0f);
-        b.setCornerRadius(dp(c, 26));
+        b.setLetterSpacing(0.06f);
+        b.setShapeAppearanceModel(new ShapeAppearanceModel.Builder()
+            .setAllCorners(CornerFamily.CUT, dp(c, 8))
+            .build());
         b.setInsetTop(0);
         b.setInsetBottom(0);
         b.setMinHeight(dim(c, R.dimen.gzh_button_height));
@@ -377,10 +384,10 @@ final class UiKit {
                 b.setRippleColor(tint(c, R.color.gzh_ripple_light));
                 break;
             case BTN_OUTLINE:
-                b.setBackgroundTintList(tint(c, android.R.color.transparent));
+                b.setBackgroundTintList(tint(c, R.color.gzh_background));
                 b.setStrokeWidth(Math.max(1, dp(c, 1)));
-                b.setStrokeColor(tint(c, R.color.gzh_outline, R.color.gzh_outline_variant));
-                b.setTextColor(tint(c, R.color.gzh_on_surface, R.color.gzh_on_surface_disabled));
+                b.setStrokeColor(tint(c, R.color.gzh_primary, R.color.gzh_outline_variant));
+                b.setTextColor(tint(c, R.color.gzh_primary, R.color.gzh_on_surface_disabled));
                 b.setIconTint(tint(c, R.color.gzh_primary, R.color.gzh_on_surface_disabled));
                 b.setRippleColor(tint(c, R.color.gzh_ripple_primary));
                 break;
