@@ -37,6 +37,12 @@
 #include "GameClient/MapUtil.h"
 #include "Common/UserPreferences.h"
 #include "GameLogic/GameLogic.h"
+#if defined(__ANDROID__)
+#include <arpa/inet.h>
+#include <cstdio>
+#include <cstring>
+#include <ctime>
+#endif
 
 
 static const UnsignedShort lobbyPort = 8086; ///< This is the UDP port used by all LANAPI communication
@@ -201,6 +207,52 @@ void LANAPI::sendMessage(LANMessage *msg, UnsignedInt ip /* = 0 */)
 	else
 	{
 		m_transport->queueSend(m_broadcastAddr, lobbyPort, (unsigned char *)msg, sizeof(LANMessage) /*, 0, 0 */);
+#if defined(__ANDROID__)
+		// Unicast LAN announcements to VPN peers (Tailscale/ZeroTier/WireGuard)
+		// listed in /storage/emulated/0/Generals/vpn_peers.txt (one IPv4 per line).
+		static UnsignedInt s_vpnPeers[64];
+		static Int s_vpnPeerCount = 0;
+		static time_t s_vpnLastRead = 0;
+		const time_t now = std::time(nullptr);
+		if (now - s_vpnLastRead >= 3 || s_vpnLastRead == 0)
+		{
+			s_vpnLastRead = now;
+			s_vpnPeerCount = 0;
+			FILE *fp = std::fopen("/storage/emulated/0/Generals/vpn_peers.txt", "r");
+			if (fp != nullptr)
+			{
+				char buf[128];
+				while (std::fgets(buf, sizeof(buf), fp) != nullptr && s_vpnPeerCount < 64)
+				{
+					char *p = buf;
+					while (*p == ' ' || *p == '\t') ++p;
+					if (*p == '\0' || *p == '\r' || *p == '\n' || *p == '#')
+						continue;
+					char *end = p;
+					while (*end != '\0' && *end != '\r' && *end != '\n' && *end != ' ' && *end != '\t' && *end != '#')
+						++end;
+					*end = '\0';
+					struct in_addr addr;
+					if (inet_pton(AF_INET, p, &addr) == 1)
+					{
+						const UnsignedInt hostIP = ntohl(addr.s_addr);
+						if (hostIP != 0 && hostIP != INADDR_BROADCAST)
+						{
+							s_vpnPeers[s_vpnPeerCount++] = hostIP;
+						}
+					}
+				}
+				std::fclose(fp);
+			}
+		}
+		for (Int pi = 0; pi < s_vpnPeerCount; ++pi)
+		{
+			if (s_vpnPeers[pi] != m_localIP)
+			{
+				m_transport->queueSend(s_vpnPeers[pi], lobbyPort, (unsigned char *)msg, sizeof(LANMessage) /*, 0, 0 */);
+			}
+		}
+#endif
 	}
 }
 
