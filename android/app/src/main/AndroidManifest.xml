@@ -73,6 +73,8 @@
          that; this is the normal (non-dangerous) permission needed to even
          show that system prompt. -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- GeneralsX @bugfix Android port 24/09/2026 Issue #22 (Android 10): with targetSdk 29+
          Android 10 applies scoped storage unless requestLegacyExternalStorage is true, so even
@@ -136,7 +138,7 @@
              <application>, which is why the overrides that used to sit here are
              gone. setup_window_title is still the title shown inside the screen. -->
         <activity
-            android:name=".SetupActivity"
+            android:name=".ShtabLauncherActivity"
             android:exported="true"
             android:launchMode="singleTop"
             android:theme="@style/Theme.GeneralsZHSettings"
@@ -145,6 +147,15 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".SetupActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.GeneralsZHSettings"
+            android:configChanges="orientation|screenSize|keyboardHidden">
+
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
