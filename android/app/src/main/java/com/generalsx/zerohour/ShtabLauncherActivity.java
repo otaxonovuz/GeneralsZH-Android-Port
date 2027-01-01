@@ -1172,6 +1172,9 @@ public class ShtabLauncherActivity extends Activity {
         dataPackStatus = "Avto-o'rnatilmoqda...";
         new Thread(() -> {
             DataPackInstaller.Result r = DataPackInstaller.install(this, new DataPackInstaller.Progress() {
+                @Override public void onChecking() {
+                    ui.post(() -> dataPackStatus = "Tekshirilmoqda...");
+                }
                 @Override public void onDownloading(long bytes, long total) {
                     int pct = total > 0 ? (int) ((bytes * 100L) / total) : 0;
                     ui.post(() -> dataPackStatus = "Yuklanmoqda: " + pct + "%");
@@ -1200,6 +1203,9 @@ public class ShtabLauncherActivity extends Activity {
         toast("100126_QFE6A tekshirilmoqda...");
         new Thread(() -> {
             DataPackInstaller.Result r = DataPackInstaller.install(this, new DataPackInstaller.Progress() {
+                @Override public void onChecking() {
+                    ui.post(() -> dataPackStatus = "Tekshirilmoqda...");
+                }
                 @Override public void onDownloading(long bytes, long total) {}
                 @Override public void onInstalling() {}
             });
