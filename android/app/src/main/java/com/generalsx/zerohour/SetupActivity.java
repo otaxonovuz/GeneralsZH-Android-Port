@@ -3757,13 +3757,27 @@ public class SetupActivity extends Activity {
     private static File externalMarkerFile(String game) {
         File root = Environment.getExternalStorageDirectory();
         String name = GAME_GENERALS.equals(game) ? GENERALS_EXTERNAL_MARKER_NAME : EXTERNAL_MARKER_NAME;
-        return root != null ? new File(root, name) : null;
+        if (root == null) return null;
+        File dir = new File(root, "Generals");
+        if (!dir.exists()) dir.mkdirs();
+        File nomedia = new File(dir, ".nomedia");
+        if (!nomedia.exists()) {
+            try { nomedia.createNewFile(); } catch (java.io.IOException ignored) {}
+        }
+        return new File(dir, name);
     }
 
     private static String readExternalMarker(String game) {
         File marker = externalMarkerFile(game);
         if (marker == null || !marker.isFile()) {
-            return null;
+            File root = Environment.getExternalStorageDirectory();
+            String name = GAME_GENERALS.equals(game) ? GENERALS_EXTERNAL_MARKER_NAME : EXTERNAL_MARKER_NAME;
+            File legacy = root != null ? new File(root, name) : null;
+            if (legacy != null && legacy.isFile()) {
+                marker = legacy;
+            } else {
+                return null;
+            }
         }
         try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.FileReader(marker))) {
             String line = r.readLine();

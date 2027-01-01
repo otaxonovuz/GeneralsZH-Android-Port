@@ -5087,8 +5087,8 @@ UnsignedInt GameLogic::getCRC( Int mode, AsciiString deepCRCFileName )
 }
 
 // ------------------------------------------------------------------------------------------------
-UnsignedInt GameLogic::s_logicCRCRevision = GameLogic::GO_LOGIC_CRC_REVISION;
-UnsignedInt GameLogic::s_defaultLogicCRCRevision = GameLogic::GO_LOGIC_CRC_REVISION;
+UnsignedInt GameLogic::s_logicCRCRevision = 0;
+UnsignedInt GameLogic::s_defaultLogicCRCRevision = 0;
 
 // ------------------------------------------------------------------------------------------------
 Bool GameLogic::adoptLogicCRCRevisionFrom( UnsignedInt recorded, UnsignedInt *ours )
