@@ -316,19 +316,22 @@ final class ModManager {
     static void writeActiveList(Context ctx) {
         File out = new File(ctx.getFilesDir(), ACTIVE_LIST_FILE);
         List<String> paths = new ArrayList<>();
-        for (Mod mod : listMods(ctx)) {
-            if (mod.enabled) {
-                paths.add(mod.dir.getAbsolutePath());
+        for (File dir : modsToStart(ctx)) {
+                paths.add(dir.getAbsolutePath());
                 // GeneralsX @bugfix Android port 25/10/2026 Loose files and .gib archives were made
                 // ready only by the Mods screen's analysis; files copied in after it, or a mod that
                 // was never opened there, started without them. Here every start sees them (this
                 // runs on SDL's thread, not the UI's; an unchanged mod costs a directory walk).
                 try {
-                    ModPacker.ensurePacked(mod.dir);
+                    ModPacker.ensurePacked(dir);
                 } catch (IOException e) {
-                    android.util.Log.w("ModManager", "could not pack the loose files of " + mod.dir, e);
+                    android.util.Log.w("ModManager", "could not pack the loose files of " + dir, e);
                 }
-            }
+                if (!hasArchive(dir, 0)) {
+                    LogRotator.log("Mod has no .big and no Data/Art/Window/Maps folder, nothing to load: " + dir);
+                } else {
+                    LogRotator.log("Mod to load: " + dir);
+                }
         }
         File pending = new File(ctx.getFilesDir(), BOOT_PENDING_FILE);
         if (paths.isEmpty()) {
@@ -355,6 +358,58 @@ final class ModManager {
         } catch (IOException e) {
             android.util.Log.w("ModManager", "could not write the active mod list", e);
         }
+    }
+
+    /**
+     * The mod folders for this start, highest priority first. A start from the Shtab launcher
+     * takes its load-order list (zh-mods, then the game's own mods/); a standalone mod takes none
+     * of it. SetupActivity starts, and plain Generals, keep the Mods screen's list.
+     */
+    private static List<File> modsToStart(Context ctx) {
+        List<File> out = new ArrayList<>();
+        if (LauncherConfig.launchedFromShtab(ctx)) {
+            LauncherConfig.Launch launch = LauncherConfig.plan(LauncherConfig.load(ctx));
+            if (launch.standalone != null) {
+                if (launch.overlayMod != null) out.add(launch.overlayMod);
+                return out;
+            }
+            if (SetupActivity.GAME_ZERO_HOUR.equals(launch.game)) {
+                File legacy = launch.gameDir == null ? null : new File(launch.gameDir, MODS_DIR);
+                List<String> names = LauncherConfig.getActiveMods(ctx);
+                if (legacy != null && legacy.isDirectory()) {
+                    // Loose archives in mods/ have always loaded: keep it so.
+                    String wrapped = wrapLooseArchives(legacy);
+                    if (wrapped != null && !names.contains(wrapped)) {
+                        names.add(wrapped);
+                        LauncherConfig.setActiveMods(ctx, names);
+                    }
+                }
+                for (String name : names) {
+                    File dir = new File(LauncherConfig.modsDir(), name);
+                    if (!dir.isDirectory() && legacy != null) dir = new File(legacy, name);
+                    if (dir.isDirectory()) {
+                        out.add(dir);
+                    } else {
+                        LogRotator.log("Selected mod folder is missing: " + name);
+                    }
+                }
+                return out;
+            }
+        }
+        for (Mod mod : listMods(ctx)) {
+            if (mod.enabled) out.add(mod.dir);
+        }
+        return out;
+    }
+
+    private static boolean hasArchive(File dir, int depth) {
+        File[] children = dir.listFiles();
+        if (children == null) return false;
+        for (File f : children) {
+            if (f.isFile() && f.getName().toLowerCase(Locale.US).endsWith(".big")) return true;
+            if (f.isDirectory() && depth < 8 && hasArchive(f, depth + 1)) return true;
+        }
+        return false;
     }
 
     /** The folder name of a set's profile: its mods' folder names, in order (GXManagedMods.h). */

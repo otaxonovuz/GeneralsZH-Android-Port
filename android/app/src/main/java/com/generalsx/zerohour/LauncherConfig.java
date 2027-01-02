@@ -144,6 +144,15 @@ final class LauncherConfig {
                 obj.put("active_mods", new JSONArray());
             }
             if (!obj.has("vpn_ip")) obj.put("vpn_ip", "");
+            if (!obj.has("standalone_path")) obj.put("standalone_path", "");
+            // Up to 1.7.1 choosing a standalone mod overwrote zh_path with it: put both back.
+            String zhNow = obj.optString("zh_path", "");
+            if (isInStandaloneDir(zhNow)) {
+                File zhDir = new File(rootDir(), GAME_ZH_DIR);
+                obj.put("standalone_path", zhNow);
+                obj.put("zh_path", isZeroHourDir(zhDir) ? zhDir.getAbsolutePath() : "");
+                prefs.edit().remove(SetupActivity.PREF_GAME_PATH).apply();
+            }
         } catch (Exception ignored) {}
         return obj;
     }
@@ -171,7 +180,9 @@ final class LauncherConfig {
                 fw.write(gen + "\n");
             } catch (Exception ignored) {}
         }
-        String activePath = SetupActivity.GAME_GENERALS.equals(game) ? gen : zh;
+        Launch launch = plan(obj);
+        game = launch.game;
+        String activePath = launch.gameDir == null ? "" : launch.gameDir.getAbsolutePath();
         if (!activePath.isEmpty()) {
             try (FileWriter fw = new FileWriter(new File(ctx.getFilesDir(), "gamedata_path.txt"), false)) {
                 fw.write(activePath + "\n");
@@ -231,6 +242,99 @@ final class LauncherConfig {
         for (String m : mods) arr.put(m);
         try { obj.put("active_mods", arr); } catch (Exception ignored) {}
         save(ctx, obj);
+    }
+
+    // ---------------------------------------------------------------- what to start
+
+    static final String STANDALONE_MARKER = "standalone_active.txt";
+    private static final String PREF_FROM_SHTAB = "launched_from_shtab";
+
+    /** What the launcher's current choice starts. */
+    static final class Launch {
+        String game;          // SetupActivity.GAME_*: which engine
+        File gameDir;         // the folder the engine runs in; null when it cannot be resolved
+        File standalone;      // the chosen Game_Standalone folder, or null
+        File overlayMod;      // set when that folder is not a full game: mounted over Zero Hour
+    }
+
+    static Launch plan(JSONObject cfg) {
+        Launch l = new Launch();
+        String path = cfg.optString("standalone_path", "");
+        if (!path.isEmpty()) {
+            l.standalone = new File(path);
+            File full = findWithFile(l.standalone, "INIZH.big", 2);
+            if (full != null) {
+                l.game = SetupActivity.GAME_ZERO_HOUR;
+                l.gameDir = full;
+                return l;
+            }
+            full = findWithFile(l.standalone, "INI.big", 2);
+            if (full != null) {
+                l.game = SetupActivity.GAME_GENERALS;
+                l.gameDir = full;
+                return l;
+            }
+            l.game = SetupActivity.GAME_ZERO_HOUR;
+            String zh = cfg.optString("zh_path", "");
+            if (l.standalone.isDirectory() && !zh.isEmpty()) {
+                l.overlayMod = l.standalone;
+                l.gameDir = new File(zh);
+            }
+            return l;
+        }
+        l.game = SetupActivity.GAME_GENERALS.equals(cfg.optString("active_game", SetupActivity.GAME_ZERO_HOUR))
+            ? SetupActivity.GAME_GENERALS : SetupActivity.GAME_ZERO_HOUR;
+        String dir = cfg.optString(SetupActivity.GAME_GENERALS.equals(l.game) ? "generals_path" : "zh_path", "");
+        if (!dir.isEmpty()) l.gameDir = new File(dir);
+        return l;
+    }
+
+    /** dir itself or a folder at most {@code depth} levels below it that holds the file. */
+    private static File findWithFile(File dir, String name, int depth) {
+        File[] children = dir.listFiles();
+        if (children == null) return null;
+        for (File f : children) {
+            if (f.isFile() && f.getName().equalsIgnoreCase(name)) return dir;
+        }
+        if (depth <= 0) return null;
+        for (File f : children) {
+            if (f.isDirectory() && !f.getName().startsWith(".")) {
+                File found = findWithFile(f, name, depth - 1);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    private static boolean isInStandaloneDir(String path) {
+        File root = rootDir();
+        return root != null && path != null
+            && path.startsWith(new File(root, GAME_STANDALONE_DIR).getAbsolutePath() + File.separator);
+    }
+
+    /** True when the game was last started from the Shtab launcher, not from SetupActivity. */
+    static boolean launchedFromShtab(Context ctx) {
+        return ctx.getSharedPreferences(LocaleHelper.PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(PREF_FROM_SHTAB, false);
+    }
+
+    static void setLaunchedFromShtab(Context ctx, boolean value) {
+        ctx.getSharedPreferences(LocaleHelper.PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(PREF_FROM_SHTAB, value).apply();
+    }
+
+    /** Tells the engine a full standalone mod is running (SDL3Main.cpp reads it). */
+    static void writeStandaloneMarker(Context ctx, boolean standalone) {
+        File marker = new File(ctx.getFilesDir(), STANDALONE_MARKER);
+        if (!standalone) {
+            marker.delete();
+            return;
+        }
+        try (FileWriter fw = new FileWriter(marker, false)) {
+            fw.write("1\n");
+        } catch (IOException e) {
+            LogRotator.log("standalone marker write failed: " + e.getMessage());
+        }
     }
 
     static File findLegacyModsDir(String zhPath) {

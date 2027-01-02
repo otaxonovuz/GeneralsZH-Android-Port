@@ -315,6 +315,14 @@ cp -R "${STAGING}/default_driver/." "${DEFAULT_DRIVER_ASSETS}/"
 # callback/backend logic needed porting (see GUICallbacks/Menus/WOL*.cpp);
 # there is nothing to stage here.
 
+# Translations the launcher installs into a game folder that has none
+# (SetupActivity.installBundledLanguagePack).
+rm -rf "${ASSETS}/../languages"
+for lang in uzbek russian; do
+    mkdir -p "${ASSETS}/../languages/${lang}"
+    cp "${PROJECT_ROOT}/languages/${lang}/"generals*.str "${ASSETS}/../languages/${lang}/"
+done
+
 echo "==> Staged APK assets:"
 find "${ASSETS}" -type f | sed "s|${ASSETS}/|    |"
 find "${DEFAULT_DRIVER_ASSETS}" -type f | sed "s|${DEFAULT_DRIVER_ASSETS}/|    default_driver/|"

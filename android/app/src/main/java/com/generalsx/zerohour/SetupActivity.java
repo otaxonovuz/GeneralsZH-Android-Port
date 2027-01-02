@@ -1541,10 +1541,15 @@ public class SetupActivity extends Activity {
     }
 
     private void applyGameLanguageOverride() {
-        File marker = new File(getFilesDir(), "game_language.cfg");
+        applyGameLanguageOverride(this, getSavedGamePath());
+    }
+
+    /** Writes the engine's text-language marker for the game folder about to start. */
+    static void applyGameLanguageOverride(android.content.Context ctx, String gamePath) {
+        File marker = new File(ctx.getFilesDir(), "game_language.cfg");
         // GeneralsX @feature Android port 09/09/2026 Driven by the player's explicit choice,
         // not by the launcher's UI language.
-        String engineToken = LocaleHelper.getGameTextToken(this);
+        String engineToken = LocaleHelper.getGameTextToken(ctx);
         boolean defaultedToEnglish = false;
         if (engineToken == null || engineToken.isEmpty()) {
             // GeneralsX @bugfix Android port 09/09/2026 Default means ENGLISH, spelled out --
@@ -1564,7 +1569,9 @@ public class SetupActivity extends Activity {
             engineToken = "english";
             defaultedToEnglish = true;
         }
-        String gamePath = getSavedGamePath();
+        if (gamePath != null && !gameHasTextFor(gamePath, engineToken)) {
+            installBundledLanguagePack(ctx, gamePath, engineToken);
+        }
         if (gamePath == null && !defaultedToEnglish) {
             marker.delete();
             return;
@@ -1582,6 +1589,35 @@ public class SetupActivity extends Activity {
         } catch (java.io.IOException e) {
             // Not fatal: worst case the game just keeps its own default
             // language, same as before this feature existed.
+        }
+    }
+
+    /** Copies the APK's own translation (assets/languages/) into a game folder that has none. */
+    private static void installBundledLanguagePack(android.content.Context ctx, String gamePath, String token) {
+        boolean generals = new File(gamePath, GENERALS_REQUIRED_FILE).exists()
+            && !new File(gamePath, ZERO_HOUR_ONLY_FILE).exists();
+        String asset = "languages/" + token + "/" + (generals ? "generals.str" : "generalszh.str");
+        File dest = new File(gamePath, "data/" + token + "/generals.str");
+        File temp = new File(dest.getPath() + ".tmp");
+        try (java.io.InputStream in = ctx.getAssets().open(asset)) {
+            File dir = dest.getParentFile();
+            if (!dir.isDirectory() && !dir.mkdirs()) {
+                return;
+            }
+            try (java.io.OutputStream out = new java.io.FileOutputStream(temp)) {
+                byte[] buf = new byte[65536];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    out.write(buf, 0, n);
+                }
+            }
+            if (!temp.renameTo(dest)) {
+                temp.delete();
+            }
+        } catch (java.io.IOException e) {
+            // No bundled pack for this language, or the folder is not writable.
+            temp.delete();
+            android.util.Log.w("SetupActivity", "could not install " + asset, e);
         }
     }
 
@@ -4601,6 +4637,7 @@ public class SetupActivity extends Activity {
     }
 
     private void launchGameNow() {
+        LauncherConfig.setLaunchedFromShtab(this, false);
         // GeneralsX @feature Android port 04/10/2026 The text-language marker is checked against
         // the data of the game about to start, which may not be the one it was last written for.
         applyGameLanguageOverride();

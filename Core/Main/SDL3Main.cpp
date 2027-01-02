@@ -876,6 +876,18 @@ int main(int argc, char* argv[])
 		}
 #endif
 
+		// A full standalone mod (Game_Standalone/): ArchiveFileSystem::loadMods() then keeps the
+		// community patch out, as it would for any other mod.
+		if (internalPath != nullptr) {
+			char standaloneMarker[1024];
+			snprintf(standaloneMarker, sizeof(standaloneMarker), "%s/standalone_active.txt", internalPath);
+			if (access(standaloneMarker, F_OK) == 0) {
+				setenv("GENERALSX_STANDALONE", "1", 1);
+			} else {
+				unsetenv("GENERALSX_STANDALONE");
+			}
+		}
+
 		// GeneralsX @feature Android port 18/10/2026 Generals: the Zero Hour folder, to borrow the
 		// pictures Generals lacks (StdBIGFileSystem.cpp). Written by the launcher for Generals only.
 #if !RTS_ZEROHOUR

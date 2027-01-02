@@ -63,7 +63,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 /**
- * ZeroFront "Shtab" style 4-tab launcher for Generalsᵘᶻ v1.7.1-uz.
+ * ZeroFront "Shtab" style 4-tab launcher for Generalsᵘᶻ v1.7.2-uz.
  * Fixes: portrait lock on return, Setup live refresh, folder validation,
  * multi-mod selection with load order priority, zip/big auto-import,
  * log ON/OFF + clear, Graphics highlight refresh, Skip Intro default ON,
@@ -494,13 +494,15 @@ public class ShtabLauncherActivity extends Activity {
 
     private void renderShtab() {
         JSONObject cfg = LauncherConfig.load(this);
-        String activeGame = cfg.optString("active_game", SetupActivity.GAME_ZERO_HOUR);
-        boolean isZH = SetupActivity.GAME_ZERO_HOUR.equals(activeGame);
+        LauncherConfig.Launch launch = LauncherConfig.plan(cfg);
+        boolean isZH = SetupActivity.GAME_ZERO_HOUR.equals(launch.game);
+        String standaloneName = launch.standalone == null ? null : launch.standalone.getName();
         List<String> activeMods = LauncherConfig.getActiveMods(this);
 
-        addHeader("GENERALS\u1d58\u1dbb \u00b7 SHTAB", "v1.7.1-uz", "O'yinni boshlash");
+        addHeader("GENERALS\u1d58\u1dbb \u00b7 SHTAB", "v1.7.2-uz", "O'yinni boshlash");
 
-        segmented(page, new String[] { "GENERALS", "ZERO HOUR" }, isZH ? 1 : 0, idx -> {
+        segmented(page, new String[] { "GENERALS", "ZERO HOUR" }, standaloneName != null ? -1 : isZH ? 1 : 0, idx -> {
+            LauncherConfig.putString(this, "standalone_path", "");
             LauncherConfig.putString(this, "active_game",
                 idx == 0 ? SetupActivity.GAME_GENERALS : SetupActivity.GAME_ZERO_HOUR);
             renderCurrent();
@@ -527,30 +529,39 @@ public class ShtabLauncherActivity extends Activity {
         top.addView(badge);
         card.addView(top);
 
-        String path = isZH ? cfg.optString("zh_path", "Tanlanmagan") : cfg.optString("generals_path", "Tanlanmagan");
-        kvFull(card, "FAOL PAPKA", path);
-        kvFull(card, "TANLANGAN MODLAR (" + activeMods.size() + ")",
-            activeMods.isEmpty() ? "Standart (mod tanlanmagan)" : TextUtils.join("  →  ", activeMods));
+        String path = launch.gameDir == null ? "Tanlanmagan" : launch.gameDir.getAbsolutePath();
+        kvFull(card, "FAOL PAPKA", launch.standalone == null ? path : launch.standalone.getAbsolutePath());
+        if (standaloneName != null) {
+            kvFull(card, "ALOHIDA MOD", standaloneName + " (zh-mods qo'llanmaydi)");
+        } else if (!isZH) {
+            kvFull(card, "MODLAR", "zh-mods faqat Zero Hour uchun");
+        } else {
+            kvFull(card, "TANLANGAN MODLAR (" + activeMods.size() + ")",
+                activeMods.isEmpty() ? "Standart (mod tanlanmagan)" : TextUtils.join("  →  ", activeMods));
+        }
         kvFull(card, "DATA PACK", dataPackStatus);
         kvFull(card, "ILOVA / O'YIN TILI",
             cfg.optString("app_lang", "uz").toUpperCase() + " / " + cfg.optString("game_lang", "uzbek").toUpperCase());
 
-        cutBtn(card, isZH ? "ZERO HOURNI BOSHLASH" : "GENERALS NI BOSHLASH",
+        cutBtn(card, standaloneName != null ? standaloneName + " NI BOSHLASH"
+                : isZH ? "ZERO HOURNI BOSHLASH" : "GENERALS NI BOSHLASH",
             R.drawable.ic_gzh_play, true, 12, this::launchSelectedGame);
         cutBtn(card, "MOD TANLASH (" + activeMods.size() + " FAOL)", R.drawable.ic_gzh_folder, false, 8, () -> {
             currentTab = TAB_MODLAR;
             renderCurrent();
         });
+        String account = GeneralsOnlineActivity.getSignedInDisplayName(this);
+        cutBtn(card, account == null ? "AKKAUNTGA KIRISH (LOGIN)" : "AKKAUNT: " + account,
+            R.drawable.ic_gzh_account, false, 8, () -> {
+                try {
+                    startActivity(new Intent(this, GeneralsOnlineActivity.class));
+                } catch (Exception e) {
+                    LogRotator.log("GeneralsOnline open failed: " + e.getMessage());
+                    toast("Onlayn oynani ochishda xato: " + e.getMessage());
+                }
+            });
 
         label(page, "TEZKOR AMALLAR", R.color.gzh_on_surface_faint, 16);
-        quickRow(page, R.drawable.ic_gzh_account, "GeneralsOnline akkaunti (Kirish / Chiqish)", () -> {
-            try {
-                startActivity(new Intent(this, GeneralsOnlineActivity.class));
-            } catch (Exception e) {
-                LogRotator.log("GeneralsOnline open failed: " + e.getMessage());
-                toast("Onlayn oynani ochishda xato: " + e.getMessage());
-            }
-        });
         quickRow(page, R.drawable.ic_gzh_sliders, "VPN IP va Options.ini sozlash", () -> {
             currentTab = TAB_SOZLAMA; renderCurrent();
         });
@@ -635,7 +646,10 @@ public class ShtabLauncherActivity extends Activity {
         } else {
             for (int i = 0; i < items.size(); i++) {
                 File dir = items.get(i);
-                boolean isOn = active.contains(dir.getName());
+                boolean standaloneTab = "standalone".equals(modCategory);
+                boolean isOn = standaloneTab
+                    ? dir.getAbsolutePath().equals(LauncherConfig.load(this).optString("standalone_path", ""))
+                    : active.contains(dir.getName());
                 LinearLayout row = cutCard(page, isOn ? R.color.gzh_primary : R.color.gzh_outline_variant, 8);
                 LinearLayout top = new LinearLayout(this);
                 top.setOrientation(LinearLayout.HORIZONTAL);
@@ -656,13 +670,7 @@ public class ShtabLauncherActivity extends Activity {
                         renderCurrent();
                     });
                 } else {
-                    smallPill(top, "TANLASH", false, () -> {
-                        LauncherConfig.putString(this, "zh_path", dir.getAbsolutePath());
-                        LauncherConfig.putString(this, "active_game", SetupActivity.GAME_ZERO_HOUR);
-                        toast("Tanlandi: " + dir.getName());
-                        currentTab = TAB_SHTAB;
-                        renderCurrent();
-                    });
+                    smallPill(top, isOn ? "BEKOR QILISH" : "TANLASH", isOn, () -> selectStandalone(isOn ? null : dir));
                 }
                 row.addView(top);
 
@@ -677,6 +685,27 @@ public class ShtabLauncherActivity extends Activity {
             }
         }
         cutBtn(page, "@GENERALLARBOT DAN YUKLASH", R.drawable.ic_gzh_globe, false, 14, () -> openUrl(BOT_URL));
+    }
+
+    /** Standalone mods have their own key: zh_path and generals_path stay as they are. */
+    private void selectStandalone(File dir) {
+        if (dir == null) {
+            LauncherConfig.putString(this, "standalone_path", "");
+            renderCurrent();
+            return;
+        }
+        JSONObject cfg = LauncherConfig.load(this);
+        try { cfg.put("standalone_path", dir.getAbsolutePath()); } catch (Exception ignored) {}
+        LauncherConfig.Launch launch = LauncherConfig.plan(cfg);
+        if (launch.gameDir == null) {
+            showInfo("Alohida mod", "Bu papka to'liq o'yin emas (INIZH.big / INI.big yo'q). Avval Zero Hour papkasini tanlang.");
+            return;
+        }
+        try { cfg.put("active_game", launch.game); } catch (Exception ignored) {}
+        LauncherConfig.save(this, cfg);
+        toast("Tanlandi: " + dir.getName());
+        currentTab = TAB_SHTAB;
+        renderCurrent();
     }
 
     private List<File> collectModItems(String cat) {
@@ -1015,7 +1044,7 @@ public class ShtabLauncherActivity extends Activity {
             "/storage/emulated/0/Generals/zh-mods/\n/storage/emulated/0/Generals/Logs/");
 
         TextView foot = new TextView(this);
-        foot.setText("Generals\u1d58\u1dbb v1.7.1-uz\n/storage/emulated/0/Generals/launcher_config.json");
+        foot.setText("Generals\u1d58\u1dbb v1.7.2-uz\n/storage/emulated/0/Generals/launcher_config.json");
         foot.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
         foot.setTypeface(Typeface.MONOSPACE);
         foot.setGravity(Gravity.CENTER);
@@ -1229,7 +1258,7 @@ public class ShtabLauncherActivity extends Activity {
         String rawName = getDisplayName(uri);
         final String name = (rawName == null || rawName.isEmpty()) ? "imported_mod" : rawName;
         final String lower = name.toLowerCase();
-        final String baseName = name.replaceFirst("\\.(zip|big)$", "");
+        final String baseName = name.replaceFirst("(?i)\\.(zip|big)$", "");
         final File targetDir = new File(LauncherConfig.modsDir(), baseName);
         if (!targetDir.exists()) targetDir.mkdirs();
 
@@ -1291,6 +1320,10 @@ public class ShtabLauncherActivity extends Activity {
             renderCurrent();
             return;
         }
+        if (isSameOrInside(dst, src) || isSameOrInside(src, dst)) {
+            showInfo("Noto'g'ri papka", "Bu papkani ko'chirib bo'lmaydi: u manzil papkasining ichida yoki uni o'z ichiga oladi.");
+            return;
+        }
         if (moveBox != null) moveBox.setVisibility(View.VISIBLE);
         new Thread(() -> {
             List<File> files = new ArrayList<>();
@@ -1335,6 +1368,17 @@ public class ShtabLauncherActivity extends Activity {
                 ui.post(() -> toast("Ko'chirishda xato: " + e.getMessage()));
             }
         }).start();
+    }
+
+    private static boolean isSameOrInside(File child, File parent) {
+        try {
+            // Lower case: shared storage ignores it.
+            String c = child.getCanonicalPath().toLowerCase(java.util.Locale.ROOT) + File.separator;
+            String p = parent.getCanonicalPath().toLowerCase(java.util.Locale.ROOT) + File.separator;
+            return c.startsWith(p);
+        } catch (java.io.IOException e) {
+            return true;
+        }
     }
 
     private void collectFiles(File dir, List<File> out) {
@@ -1443,6 +1487,13 @@ public class ShtabLauncherActivity extends Activity {
     private void launchSelectedGame() {
         JSONObject cfg = LauncherConfig.load(this);
         LauncherConfig.save(this, cfg);
+        LauncherConfig.Launch launch = LauncherConfig.plan(cfg);
+        if (launch.gameDir == null || !launch.gameDir.isDirectory()) {
+            showInfo("Papka topilmadi", "Tanlangan o'yin yoki mod papkasi topilmadi. Sozlashni tekshiring.");
+            return;
+        }
+        LauncherConfig.setLaunchedFromShtab(this, true);
+        SetupActivity.applyGameLanguageOverride(this, launch.gameDir.getAbsolutePath());
         ReplayCheckActivity.clearCheckMarkers(this);
         if (getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE) {
             startActivity(new Intent(this, GeneralsZHActivity.class));

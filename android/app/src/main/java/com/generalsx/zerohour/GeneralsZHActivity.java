@@ -423,6 +423,16 @@ public class GeneralsZHActivity extends SDLActivity {
 
         String gamePath = getSavedGamePath();
         final String game = SetupActivity.getSelectedGame(this);
+        // A Shtab start names its own folder (a standalone mod's, without touching the saved ones).
+        LauncherConfig.Launch launch = null;
+        if (LauncherConfig.launchedFromShtab(this)) {
+            launch = LauncherConfig.plan(LauncherConfig.load(this));
+            if (launch.gameDir != null) {
+                gamePath = launch.gameDir.getAbsolutePath();
+            }
+        }
+        LauncherConfig.writeStandaloneMarker(this,
+            launch != null && launch.standalone != null && launch.overlayMod == null);
         boolean haveCustomPath = gamePath != null && SetupActivity.isValidGameFolder(new File(gamePath), game);
         boolean haveLegacyPath = !haveCustomPath && isValidGameFolder(legacyGameDataDir());
 
@@ -461,6 +471,9 @@ public class GeneralsZHActivity extends SDLActivity {
             File bundledRoot = getExternalFilesDir(null);
             if (bundledRoot != null) {
                 SetupActivity.copyBundledRuntimeIfMissing(bundledRoot, gamePath);
+            }
+            if (launch != null) {
+                SetupActivity.applyGameLanguageOverride(this, gamePath);
             }
         }
 
@@ -688,7 +701,8 @@ public class GeneralsZHActivity extends SDLActivity {
         super.onDestroy();
         if (returning) {
             try {
-                Intent intent = new Intent(this, SetupActivity.class);
+                Intent intent = new Intent(this, LauncherConfig.launchedFromShtab(this)
+                    ? ShtabLauncherActivity.class : SetupActivity.class);
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
                 startActivity(intent);
             } catch (Throwable ignored) {

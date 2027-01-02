@@ -54,6 +54,7 @@
 #include "Common/AsciiString.h"
 #include "Common/PerfTimer.h"
 
+#include <cstdlib>
 #include <cstring>
 #include <string>
 
@@ -450,6 +451,10 @@ void ArchiveFileSystem::loadMods()
 				}
 			}
 		}
+		// A standalone mod replaces the retail archives under their own names, so nothing above
+		// finds it; the launcher says so (SDL3Main.cpp).
+		if (modArchive.isEmpty() && getenv("GENERALSX_STANDALONE") != nullptr)
+			modArchive = "standalone mod";
 		if (modArchive.isEmpty() && TheGlobalData->m_modBIG.isNotEmpty())
 			modArchive = TheGlobalData->m_modBIG;
 		if (modArchive.isEmpty() && TheGlobalData->m_modDir.isNotEmpty())
