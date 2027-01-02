@@ -164,6 +164,19 @@ final class LauncherConfig {
             ed.putString(SetupActivity.PREF_GENERALS_GAME_PATH, gen);
             ed.putString(SetupActivity.PREF_BASE_GENERALS_PATH, gen);
         }
+        // CRITICAL: SDL3Main.cpp reads plain-text markers in filesDir (cannot read SharedPreferences!).
+        // Without generals_base_path.txt, Textures.big is missing and Zero Hour renders neon magenta!
+        if (!gen.isEmpty()) {
+            try (FileWriter fw = new FileWriter(new File(ctx.getFilesDir(), "generals_base_path.txt"), false)) {
+                fw.write(gen + "\n");
+            } catch (Exception ignored) {}
+        }
+        String activePath = SetupActivity.GAME_GENERALS.equals(game) ? gen : zh;
+        if (!activePath.isEmpty()) {
+            try (FileWriter fw = new FileWriter(new File(ctx.getFilesDir(), "gamedata_path.txt"), false)) {
+                fw.write(activePath + "\n");
+            } catch (Exception ignored) {}
+        }
         if (!zh.isEmpty()) {
             ed.putString(SetupActivity.PREF_GAME_PATH, zh);
         }
