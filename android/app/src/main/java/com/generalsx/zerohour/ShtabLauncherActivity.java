@@ -1226,11 +1226,11 @@ public class ShtabLauncherActivity extends Activity {
     }
 
     private void importArchiveAsync(Uri uri) {
-        String name = getDisplayName(uri);
-        if (name == null || name.isEmpty()) name = "imported_mod";
-        String lower = name.toLowerCase();
-        String baseName = name.replaceFirst("\\.(zip|big)$", "");
-        File targetDir = new File(LauncherConfig.modsDir(), baseName);
+        String rawName = getDisplayName(uri);
+        final String name = (rawName == null || rawName.isEmpty()) ? "imported_mod" : rawName;
+        final String lower = name.toLowerCase();
+        final String baseName = name.replaceFirst("\\.(zip|big)$", "");
+        final File targetDir = new File(LauncherConfig.modsDir(), baseName);
         if (!targetDir.exists()) targetDir.mkdirs();
 
         toast("Import boshlandi: " + name);
