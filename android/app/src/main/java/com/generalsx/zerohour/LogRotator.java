@@ -8,17 +8,27 @@ import java.util.Locale;
 
 /**
  * Splits launcher/game logs inside /storage/emulated/0/Generals/Logs/
- * into up to 3 chunks (max 1.5 MB each) so big logs never lag or crash the app.
+ * into up to 3 chunks (max 1.5 MB each) with ON/OFF toggle and one-tap clear.
  */
 final class LogRotator {
     private static final long MAX_CHUNK_BYTES = 1536L * 1024L;
     private static final String F1 = "log_1.txt";
     private static final String F2 = "log_2.txt";
     private static final String F3 = "log_3.txt";
+    private static volatile boolean sEnabled = true;
 
     private LogRotator() {}
 
+    static void setEnabled(boolean enabled) {
+        sEnabled = enabled;
+    }
+
+    static boolean isEnabled() {
+        return sEnabled;
+    }
+
     static synchronized void log(String line) {
+        if (!sEnabled) return;
         File dir = LauncherConfig.logsDir();
         if (dir == null) return;
         File f1 = new File(dir, F1);

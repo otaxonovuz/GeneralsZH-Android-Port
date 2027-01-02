@@ -16,7 +16,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Reads/writes Options.ini before launching the game (VPN IP, SendDelay, graphics, audio)
+ * Reads/writes Options.ini before launching the game (VPN IP, SendDelay, graphics, audio, Gamma)
  * and discovers live Tailscale/ZeroTier/Wi-Fi IPv4 addresses.
  */
 final class OptionsIniHelper {
@@ -32,19 +32,19 @@ final class OptionsIniHelper {
         File ext = Environment.getExternalStorageDirectory();
         if (ext == null) return null;
         String[] candidates = zeroHour ? new String[] {
-            "Generals/Data/ZeroHour_Data/Options.ini",
             "Generals/Command and Conquer Generals Zero Hour Data/Options.ini",
+            "Generals/Data/ZeroHour_Data/Options.ini",
             "Command and Conquer Generals Zero Hour Data/Options.ini"
         } : new String[] {
-            "Generals/Data/Generals_Data/Options.ini",
             "Generals/Command and Conquer Generals Data/Options.ini",
+            "Generals/Data/Generals_Data/Options.ini",
             "Command and Conquer Generals Data/Options.ini"
         };
         for (String rel : candidates) {
             File f = new File(ext, rel);
             if (f.isFile()) return f;
         }
-        File fallback = new File(ext, candidates[1]);
+        File fallback = new File(ext, candidates[0]);
         File parent = fallback.getParentFile();
         if (parent != null && !parent.exists()) parent.mkdirs();
         return fallback;
@@ -59,9 +59,7 @@ final class OptionsIniHelper {
             while ((line = br.readLine()) != null) {
                 int eq = line.indexOf('=');
                 if (eq > 0) {
-                    String k = line.substring(0, eq).trim();
-                    String v = line.substring(eq + 1).trim();
-                    map.put(k, v);
+                    map.put(line.substring(0, eq).trim(), line.substring(eq + 1).trim());
                 }
             }
         } catch (Exception ignored) {}
@@ -75,6 +73,7 @@ final class OptionsIniHelper {
         for (Map.Entry<String, String> e : updates.entrySet()) {
             data.put(e.getKey(), e.getValue());
         }
+        if (!data.containsKey("Gamma")) data.put("Gamma", "50");
         File parent = f.getParentFile();
         if (parent != null && !parent.exists()) parent.mkdirs();
         try (FileWriter fw = new FileWriter(f, false)) {
@@ -118,12 +117,8 @@ final class OptionsIniHelper {
 
     static String preferredVpnIp() {
         List<NetIp> ips = listLocalIps();
-        for (NetIp n : ips) {
-            if ("TAILSCALE".equals(n.label)) return n.ip;
-        }
-        for (NetIp n : ips) {
-            if ("ZEROTIER".equals(n.label)) return n.ip;
-        }
+        for (NetIp n : ips) if ("TAILSCALE".equals(n.label)) return n.ip;
+        for (NetIp n : ips) if ("ZEROTIER".equals(n.label)) return n.ip;
         return ips.isEmpty() ? "" : ips.get(0).ip;
     }
 }

@@ -6,10 +6,11 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
-import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
+import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
+import android.database.Cursor;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -19,13 +20,14 @@ import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.provider.OpenableColumns;
 import android.provider.Settings;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.FrameLayout;
+import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -47,6 +49,7 @@ import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -56,13 +59,15 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 
 /**
- * ZeroFront "Shtab" style 4-tab launcher for Generalsᵘᶻ.
- * Tabs: Shtab · Modlar · Sozlama · Aloqa
- * Includes 6-step Setup with auto-move progress bar, auto 100126_QFE6A install,
- * Options.ini / VPN IP editor, 2 separate language pickers (uz/ru/en),
- * 4 themes (Shtab/Kulrang/Oq/Tizim), split logs, and (i) info sheets.
+ * ZeroFront "Shtab" style 4-tab launcher for Generalsᵘᶻ v1.7.1-uz.
+ * Fixes: portrait lock on return, Setup live refresh, folder validation,
+ * multi-mod selection with load order priority, zip/big auto-import,
+ * log ON/OFF + clear, Graphics highlight refresh, Skip Intro default ON,
+ * editable Update URL, GeneralsOnline button, removed legacy SetupActivity link.
  */
 public class ShtabLauncherActivity extends Activity {
 
@@ -74,10 +79,9 @@ public class ShtabLauncherActivity extends Activity {
     private static final int REQ_PICK_BASE = 401;
     private static final int REQ_PICK_ZH = 402;
     private static final int REQ_PICK_STANDALONE = 403;
+    private static final int REQ_IMPORT_ARCHIVE = 404;
 
     private static final String BOT_URL = "https://t.me/GenerallarBot";
-    private static final String GROUP_URL = "https://t.me/GenerallarBot";
-    private static final String UPDATE_PRIMARY_URL = "https://otaxonov.uz/apies/generals/update.json";
     private static final String UPDATE_FALLBACK_URL = "https://api.github.com/repos/otaxonovuz/GeneralsZH-Android-Port/releases/latest";
 
     private int currentTab = TAB_SHTAB;
@@ -94,7 +98,6 @@ public class ShtabLauncherActivity extends Activity {
     private String dataPackStatus = "Tekshirilmoqda...";
     private boolean dataPackInstalling = false;
 
-    // Move progress overlay
     private LinearLayout moveBox;
     private TextView moveTitle, movePct, moveMeta;
     private ProgressBar moveBar;
@@ -112,10 +115,12 @@ public class ShtabLauncherActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         ThemeHelper.apply(this);
         super.onCreate(savedInstanceState);
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
         LauncherConfig.ensureLayout();
+        JSONObject cfg = LauncherConfig.load(this);
+        LogRotator.setEnabled(cfg.optBoolean("logs_enabled", true));
         LogRotator.log("ShtabLauncherActivity started");
 
-        JSONObject cfg = LauncherConfig.load(this);
         String zh = cfg.optString("zh_path", "");
         String gen = cfg.optString("generals_path", "");
         setupMode = !hasStorageAccess() || (zh.isEmpty() && gen.isEmpty());
@@ -128,7 +133,16 @@ public class ShtabLauncherActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (!setupMode) renderCurrent();
+        pendingLaunchAfterRotation = false;
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+        // Always refresh so Setup step checkmarks update immediately after returning from Settings.
+        renderCurrent();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int req, String[] perms, int[] results) {
+        super.onRequestPermissionsResult(req, perms, results);
+        renderCurrent();
     }
 
     private int c(int colorRes) { return UiKit.color(this, colorRes); }
@@ -178,7 +192,6 @@ public class ShtabLauncherActivity extends Activity {
             else if (currentTab == TAB_SOZLAMA) renderSozlama();
             else renderAloqa();
         }
-        scroll.post(() -> scroll.scrollTo(0, 0));
     }
 
     private void renderNav() {
@@ -196,12 +209,15 @@ public class ShtabLauncherActivity extends Activity {
         item.setGravity(Gravity.CENTER_HORIZONTAL);
         item.setClickable(true);
         item.setFocusable(true);
-        item.setOnClickListener(v -> { currentTab = tab; renderCurrent(); });
+        item.setOnClickListener(v -> {
+            currentTab = tab;
+            renderCurrent();
+            scroll.post(() -> scroll.scrollTo(0, 0));
+        });
 
         View bar = new View(this);
         bar.setBackgroundColor(active ? c(R.color.gzh_primary) : 0x00000000);
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(42), dp(2));
-        item.addView(bar, blp);
+        item.addView(bar, new LinearLayout.LayoutParams(dp(42), dp(2)));
 
         ImageView iv = new ImageView(this);
         iv.setImageDrawable(ContextCompat.getDrawable(this, iconRes));
@@ -325,6 +341,25 @@ public class ShtabLauncherActivity extends Activity {
         lp.topMargin = dp(topMarginDp);
         parent.addView(b, lp);
         return b;
+    }
+
+    private TextView smallPill(LinearLayout parent, String text, boolean accent, Runnable onClick) {
+        TextView pill = new TextView(this);
+        pill.setText(text);
+        pill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+        pill.setTypeface(Typeface.MONOSPACE);
+        pill.setTextColor(c(accent ? R.color.gzh_primary : R.color.gzh_on_surface_faint));
+        pill.setPadding(dp(9), dp(5), dp(9), dp(5));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(c(accent ? R.color.gzh_primary_container : R.color.gzh_background));
+        bg.setStroke(Math.max(1, dp(1)), c(accent ? R.color.gzh_primary : R.color.gzh_outline_variant));
+        pill.setBackground(bg);
+        pill.setOnClickListener(v -> onClick.run());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.leftMargin = dp(6);
+        parent.addView(pill, lp);
+        return pill;
     }
 
     private TextView label(LinearLayout parent, String text, int colorRes, int topMarginDp) {
@@ -461,8 +496,9 @@ public class ShtabLauncherActivity extends Activity {
         JSONObject cfg = LauncherConfig.load(this);
         String activeGame = cfg.optString("active_game", SetupActivity.GAME_ZERO_HOUR);
         boolean isZH = SetupActivity.GAME_ZERO_HOUR.equals(activeGame);
+        List<String> activeMods = LauncherConfig.getActiveMods(this);
 
-        addHeader("GENERALS\u1d58\u1dbb \u00b7 SHTAB", "v1.7.0-uz", "O'yinni boshlash");
+        addHeader("GENERALS\u1d58\u1dbb \u00b7 SHTAB", "v1.7.1-uz", "O'yinni boshlash");
 
         segmented(page, new String[] { "GENERALS", "ZERO HOUR" }, isZH ? 1 : 0, idx -> {
             LauncherConfig.putString(this, "active_game",
@@ -488,24 +524,33 @@ public class ShtabLauncherActivity extends Activity {
         badge.setTypeface(Typeface.DEFAULT_BOLD);
         badge.setPadding(dp(8), dp(3), dp(8), dp(3));
         badge.setTextColor(c(hasStorageAccess() ? R.color.gzh_status_ok : R.color.gzh_status_warn));
-        card.addView(top);
         top.addView(badge);
+        card.addView(top);
 
         String path = isZH ? cfg.optString("zh_path", "Tanlanmagan") : cfg.optString("generals_path", "Tanlanmagan");
         kvFull(card, "FAOL PAPKA", path);
-        kvFull(card, "MODLAR PAPKASI", "/storage/emulated/0/Generals/zh-mods/");
+        kvFull(card, "TANLANGAN MODLAR (" + activeMods.size() + ")",
+            activeMods.isEmpty() ? "Standart (mod tanlanmagan)" : TextUtils.join("  →  ", activeMods));
         kvFull(card, "DATA PACK", dataPackStatus);
         kvFull(card, "ILOVA / O'YIN TILI",
             cfg.optString("app_lang", "uz").toUpperCase() + " / " + cfg.optString("game_lang", "uzbek").toUpperCase());
 
         cutBtn(card, isZH ? "ZERO HOURNI BOSHLASH" : "GENERALS NI BOSHLASH",
             R.drawable.ic_gzh_play, true, 12, this::launchSelectedGame);
-        cutBtn(card, "MOD TANLASH", R.drawable.ic_gzh_folder, false, 8, () -> {
+        cutBtn(card, "MOD TANLASH (" + activeMods.size() + " FAOL)", R.drawable.ic_gzh_folder, false, 8, () -> {
             currentTab = TAB_MODLAR;
             renderCurrent();
         });
 
         label(page, "TEZKOR AMALLAR", R.color.gzh_on_surface_faint, 16);
+        quickRow(page, R.drawable.ic_gzh_account, "GeneralsOnline akkaunti (Kirish / Chiqish)", () -> {
+            try {
+                startActivity(new Intent(this, GeneralsOnlineActivity.class));
+            } catch (Exception e) {
+                LogRotator.log("GeneralsOnline open failed: " + e.getMessage());
+                toast("Onlayn oynani ochishda xato: " + e.getMessage());
+            }
+        });
         quickRow(page, R.drawable.ic_gzh_sliders, "VPN IP va Options.ini sozlash", () -> {
             currentTab = TAB_SOZLAMA; renderCurrent();
         });
@@ -513,14 +558,67 @@ public class ShtabLauncherActivity extends Activity {
             setupMode = true; renderCurrent();
         });
         quickRow(page, R.drawable.ic_gzh_download, "100126_QFE6A ni yangilash / tekshirish", this::forceInstallDataPack);
-        quickRow(page, R.drawable.ic_gzh_wrench, "Kengaytirilgan menyu (DXVK / Turnip / Replay)", () ->
-            startActivity(new Intent(this, SetupActivity.class)));
     }
 
     // ================================================================ TAB 2: MODLAR
 
     private void renderModlar() {
-        addHeader("GENERALS\u1d58\u1dbb \u00b7 ZH-MODS", "MODLAR", "Modlar va xaritalar");
+        List<String> active = LauncherConfig.getActiveMods(this);
+        addHeader("GENERALS\u1d58\u1dbb \u00b7 ZH-MODS", active.size() + " FAOL", "Modlar va xaritalar");
+
+        cutBtn(page, "+ ARXIV IMPORT (.ZIP / .BIG)", R.drawable.ic_gzh_download, true, 0, () -> {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("*/*");
+            startActivityForResult(i, REQ_IMPORT_ARCHIVE);
+        });
+
+        // Active load order priority card (↑ / ↓)
+        if (!active.isEmpty()) {
+            label(page, "YUKLANISH TARTIBI (YUQORIDAGI USTUN)", R.color.gzh_primary, 12);
+            LinearLayout prioCard = cutCard(page, R.color.gzh_primary, 6);
+            for (int i = 0; i < active.size(); i++) {
+                final int idx = i;
+                String name = active.get(i);
+                LinearLayout row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setMinimumHeight(dp(40));
+
+                TextView tv = new TextView(this);
+                tv.setText((i + 1) + ". " + name);
+                tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+                tv.setTypeface(Typeface.DEFAULT_BOLD);
+                tv.setTextColor(c(R.color.gzh_on_surface));
+                row.addView(tv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+                if (i > 0) {
+                    smallPill(row, "↑", true, () -> {
+                        String tmp = active.get(idx - 1);
+                        active.set(idx - 1, active.get(idx));
+                        active.set(idx, tmp);
+                        LauncherConfig.setActiveMods(this, active);
+                        renderCurrent();
+                    });
+                }
+                if (i < active.size() - 1) {
+                    smallPill(row, "↓", false, () -> {
+                        String tmp = active.get(idx + 1);
+                        active.set(idx + 1, active.get(idx));
+                        active.set(idx, tmp);
+                        LauncherConfig.setActiveMods(this, active);
+                        renderCurrent();
+                    });
+                }
+                smallPill(row, "×", false, () -> {
+                    active.remove(idx);
+                    LauncherConfig.setActiveMods(this, active);
+                    renderCurrent();
+                });
+                prioCard.addView(row);
+            }
+        }
+
         String[] cats = { "mod", "standalone", "map", "audio" };
         String[] labels = { "MODLAR", "ALOHIDA", "XARITA", "OVOZ" };
         int sel = Math.max(0, Arrays.asList(cats).indexOf(modCategory));
@@ -528,23 +626,45 @@ public class ShtabLauncherActivity extends Activity {
 
         List<File> items = collectModItems(modCategory);
         if (items.isEmpty()) {
-            LinearLayout empty = cutCard(page, R.color.gzh_outline_variant, 14);
+            LinearLayout empty = cutCard(page, R.color.gzh_outline_variant, 12);
             TextView tv = new TextView(this);
-            tv.setText("Bu bo'limda hozircha fayl topilmadi.\nManzil: /storage/emulated/0/Generals/zh-mods/");
+            tv.setText("Bu bo'limda fayl yo'q.\nManzil: /storage/emulated/0/Generals/zh-mods/");
             tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
             tv.setTextColor(c(R.color.gzh_on_surface_faint));
             empty.addView(tv);
         } else {
             for (int i = 0; i < items.size(); i++) {
                 File dir = items.get(i);
-                LinearLayout row = cutCard(page, R.color.gzh_outline_variant, 10);
-                row.setOnClickListener(v -> showModDossier(dir));
+                boolean isOn = active.contains(dir.getName());
+                LinearLayout row = cutCard(page, isOn ? R.color.gzh_primary : R.color.gzh_outline_variant, 8);
+                LinearLayout top = new LinearLayout(this);
+                top.setOrientation(LinearLayout.HORIZONTAL);
+                top.setGravity(Gravity.CENTER_VERTICAL);
+
                 TextView nm = new TextView(this);
-                nm.setText(String.format("%02d  %s", i + 1, dir.getName()));
-                nm.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+                nm.setText((isOn ? "✓ " : "") + dir.getName());
+                nm.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
                 nm.setTypeface(Typeface.DEFAULT_BOLD);
-                nm.setTextColor(c(R.color.gzh_on_surface));
-                row.addView(nm);
+                nm.setTextColor(c(isOn ? R.color.gzh_primary : R.color.gzh_on_surface));
+                top.addView(nm, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+                if (!"standalone".equals(modCategory)) {
+                    smallPill(top, isOn ? "O'CHIRISH" : "QO'SHISH", isOn, () -> {
+                        if (isOn) active.remove(dir.getName());
+                        else active.add(dir.getName());
+                        LauncherConfig.setActiveMods(this, active);
+                        renderCurrent();
+                    });
+                } else {
+                    smallPill(top, "TANLASH", false, () -> {
+                        LauncherConfig.putString(this, "zh_path", dir.getAbsolutePath());
+                        LauncherConfig.putString(this, "active_game", SetupActivity.GAME_ZERO_HOUR);
+                        toast("Tanlandi: " + dir.getName());
+                        currentTab = TAB_SHTAB;
+                        renderCurrent();
+                    });
+                }
+                row.addView(top);
 
                 TextView p = new TextView(this);
                 p.setText(dir.getAbsolutePath());
@@ -553,10 +673,10 @@ public class ShtabLauncherActivity extends Activity {
                 p.setTextColor(c(R.color.gzh_on_surface_faint));
                 p.setSingleLine(false);
                 row.addView(p);
+                row.setOnClickListener(v -> showModDossier(dir));
             }
         }
-        cutBtn(page, "@GENERALLARBOT DAN YUKLASH", R.drawable.ic_gzh_download, false, 14,
-            () -> openUrl(BOT_URL));
+        cutBtn(page, "@GENERALLARBOT DAN YUKLASH", R.drawable.ic_gzh_globe, false, 14, () -> openUrl(BOT_URL));
     }
 
     private List<File> collectModItems(String cat) {
@@ -607,14 +727,7 @@ public class ShtabLauncherActivity extends Activity {
         new AlertDialog.Builder(this)
             .setTitle(dir.getName())
             .setMessage(sb.toString())
-            .setPositiveButton("SHU MOD BILAN BOSHLASH", (d, w) -> {
-                LauncherConfig.putString(this, "active_mod", dir.getName());
-                if ("standalone".equals(modCategory)) {
-                    LauncherConfig.putString(this, "zh_path", dir.getAbsolutePath());
-                    LauncherConfig.putString(this, "active_game", SetupActivity.GAME_ZERO_HOUR);
-                }
-                launchSelectedGame();
-            })
+            .setPositiveButton("SHTABGA O'TISH", (d, w) -> { currentTab = TAB_SHTAB; renderCurrent(); })
             .setNegativeButton("YOPISH", null)
             .show();
     }
@@ -661,9 +774,10 @@ public class ShtabLauncherActivity extends Activity {
             LocaleHelper.setGameTextToken(this, tok);
             LauncherConfig.putString(this, "game_lang", tok);
             toast("O'yin tili: " + tok.toUpperCase());
+            renderCurrent();
         });
 
-        // 3. Network / VPN (Options.ini)
+        // 3. Network / VPN
         label(page, "TARMOQ / VPN (OPTIONS.INI)", R.color.gzh_primary, 14);
         LinearLayout netCard = cutCard(page, R.color.gzh_outline_variant, 6);
         String curIp = ini.getOrDefault("IPAddress", OptionsIniHelper.preferredVpnIp());
@@ -681,7 +795,7 @@ public class ShtabLauncherActivity extends Activity {
                 renderCurrent();
             });
 
-        // 4. Graphics & Audio (Options.ini)
+        // 4. Graphics & Audio
         label(page, "GRAFIKA VA OVOZ (OPTIONS.INI)", R.color.gzh_primary, 14);
         LinearLayout gfxCard = cutCard(page, R.color.gzh_outline_variant, 6);
         String lod = ini.getOrDefault("IdealStaticGameLOD", "Medium");
@@ -692,7 +806,16 @@ public class ShtabLauncherActivity extends Activity {
             u.put("IdealStaticGameLOD", idx == 0 ? "Low" : idx == 2 ? "High" : "Medium");
             OptionsIniHelper.write(isZH, u);
             toast("Grafika saqlandi");
+            renderCurrent();
         });
+
+        boolean skipIntro = cfg.optBoolean("skip_intro", true);
+        addSettingBtnRow(gfxCard, "Kirish videosini o'tkazish",
+            "O'yin ochilgandagi intro videoni avtomatik o'tkazib yuboradi (standart yoniq).",
+            skipIntro ? "YONIQ" : "O'CHIQ", () -> {
+                LauncherConfig.putBoolean(this, "skip_intro", !skipIntro);
+                renderCurrent();
+            });
 
         addSeekRow(gfxCard, "Effektlar (SFX)", parsePct(ini.get("SFXVolume"), 75), val -> {
             Map<String, String> u = new LinkedHashMap<>();
@@ -710,25 +833,54 @@ public class ShtabLauncherActivity extends Activity {
             OptionsIniHelper.write(isZH, u);
         });
 
-        // 5. Tools & Split Logs
-        label(page, "ASBOBLAR VA LOGLAR", R.color.gzh_primary, 14);
+        // 5. Logs & Update URL
+        label(page, "LOGLAR VA YANGILANISH", R.color.gzh_primary, 14);
         LinearLayout toolCard = cutCard(page, R.color.gzh_outline_variant, 6);
+        boolean logsOn = cfg.optBoolean("logs_enabled", true);
+        addSettingBtnRow(toolCard, "Log yozish (ON / OFF)",
+            "Generals/Logs/ ichida 1.5 MB dan 3 bo'lakka bo'linib yoziladi.",
+            logsOn ? "YONIQ" : "O'CHIQ", () -> {
+                boolean next = !logsOn;
+                LogRotator.setEnabled(next);
+                LauncherConfig.putBoolean(this, "logs_enabled", next);
+                renderCurrent();
+            });
         addSettingBtnRow(toolCard, "Loglar (" + LogRotator.summary() + ")",
-            "/storage/emulated/0/Generals/Logs/ ichida 1.5 MB dan 3 bo'lakka bo'linib saqlanadi.",
+            "Barcha log_1/2/3.txt fayllarni o'chiradi.",
             "TOZALASH", () -> {
                 int n = LogRotator.clearAll();
                 toast(n + " ta log fayli tozalandi");
                 renderCurrent();
             });
-        addSettingBtnRow(toolCard, "Yangilanish (update.json)",
-            "Avval otaxonov.uz serveridan tekshiradi, ishlamasa GitHub Releases ga o'tadi.",
+        addSettingBtnRow(toolCard, "Yangilanish URL",
+            cfg.optString("update_url", LauncherConfig.DEFAULT_UPDATE_URL),
+            "O'ZGARTIRISH", this::editUpdateUrlDialog);
+        addSettingBtnRow(toolCard, "Yangilanish tekshirish",
+            "Avval server URL dan tekshiradi, ishlamasa GitHub Releases ga o'tadi.",
             "TEKSHIRISH", this::checkUpdate);
         quickRow(toolCard, R.drawable.ic_gzh_terminal, "Tarmoq diagnostikasi",
             () -> startActivity(new Intent(this, NetworkDiagnosticsActivity.class)));
         quickRow(toolCard, R.drawable.ic_gzh_check, "Replay tekshiruvi (DESYNC)",
             () -> startActivity(new Intent(this, ReplayCheckActivity.class)));
-        quickRow(toolCard, R.drawable.ic_gzh_wrench, "Eski kengaytirilgan sozlamalar (DXVK / Turnip)",
-            () -> startActivity(new Intent(this, SetupActivity.class)));
+    }
+
+    private void editUpdateUrlDialog() {
+        JSONObject cfg = LauncherConfig.load(this);
+        EditText et = new EditText(this);
+        et.setText(cfg.optString("update_url", LauncherConfig.DEFAULT_UPDATE_URL));
+        et.setSingleLine(true);
+        new AlertDialog.Builder(this)
+            .setTitle("Yangilanish URL")
+            .setView(et)
+            .setPositiveButton("SAQLASH", (d, w) -> {
+                String u = et.getText().toString().trim();
+                if (u.isEmpty()) u = LauncherConfig.DEFAULT_UPDATE_URL;
+                LauncherConfig.putString(this, "update_url", u);
+                toast("URL saqlandi");
+                renderCurrent();
+            })
+            .setNegativeButton("BEKOR", null)
+            .show();
     }
 
     private int parsePct(String s, int def) {
@@ -763,22 +915,7 @@ public class ShtabLauncherActivity extends Activity {
         tv.setTextColor(c(R.color.gzh_on_surface));
         row.addView(tv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         row.addView(infoIcon(title, infoText));
-
-        TextView pill = new TextView(this);
-        pill.setText(action);
-        pill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
-        pill.setTypeface(Typeface.MONOSPACE);
-        pill.setTextColor(c(R.color.gzh_primary));
-        pill.setPadding(dp(8), dp(5), dp(8), dp(5));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(c(R.color.gzh_primary_container));
-        bg.setStroke(Math.max(1, dp(1)), c(R.color.gzh_primary));
-        pill.setBackground(bg);
-        pill.setOnClickListener(v -> onClick.run());
-        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        plp.leftMargin = dp(6);
-        row.addView(pill, plp);
+        smallPill(row, action, true, onClick);
 
         parent.addView(row);
         View d = new View(this);
@@ -866,19 +1003,19 @@ public class ShtabLauncherActivity extends Activity {
 
         label(page, "MANZILLAR", R.color.gzh_on_surface_faint, 14);
         quickRow(page, R.drawable.ic_gzh_download, "@GenerallarBot — modlar va APK", () -> openUrl(BOT_URL));
-        quickRow(page, R.drawable.ic_gzh_globe, "O'zbekiston Generals guruhi", () -> openUrl(GROUP_URL));
+        quickRow(page, R.drawable.ic_gzh_globe, "O'zbekiston Generals guruhi", () -> openUrl(BOT_URL));
         quickRow(page, R.drawable.ic_gzh_info, "otaxonov.uz — yangilanishlar", () -> openUrl("https://otaxonov.uz"));
 
         label(page, "KO'P SO'RALADIGAN SAVOLLAR (FAQ)", R.color.gzh_on_surface_faint, 16);
         addFaq("Nega frame 105 da DESYNC beradi?",
             "Hamma o'yinchida 100126_QFE6A (CRC OFF) bir xil bo'lishi kerak. Ilova uni avtomatik o'rnatadi.");
-        addFaq("Tailscale da qanday IP yozmasdan o'ynaymiz?",
+        addFaq("Tailscale da IP yozmasdan qanday o'ynaymiz?",
             "/storage/emulated/0/Generals/vpn_peers.txt fayliga sheriklar IP'larini yozsangiz LAN Lobby avtomatik topadi.");
         addFaq("Modlar va loglar qayerda saqlanadi?",
             "/storage/emulated/0/Generals/zh-mods/\n/storage/emulated/0/Generals/Logs/");
 
         TextView foot = new TextView(this);
-        foot.setText("Generals\u1d58\u1dbb v1.7.0-uz\n/storage/emulated/0/Generals/launcher_config.json");
+        foot.setText("Generals\u1d58\u1dbb v1.7.1-uz\n/storage/emulated/0/Generals/launcher_config.json");
         foot.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
         foot.setTypeface(Typeface.MONOSPACE);
         foot.setGravity(Gravity.CENTER);
@@ -918,12 +1055,11 @@ public class ShtabLauncherActivity extends Activity {
         boolean stOk = hasStorageAccess();
         String basePath = cfg.optString("generals_path", "");
         String zhPath = cfg.optString("zh_path", "");
-        boolean baseOk = !basePath.isEmpty() && new File(basePath).isDirectory();
-        boolean zhOk = !zhPath.isEmpty() && new File(zhPath).isDirectory();
+        boolean baseOk = !basePath.isEmpty() && LauncherConfig.isBaseGeneralsDir(new File(basePath));
+        boolean zhOk = !zhPath.isEmpty() && LauncherConfig.isZeroHourDir(new File(zhPath));
 
         addHeader("GENERALS\u1d58\u1dbb \u00b7 SETUP", "QADAM 01/06", "O'yinni sozlab olamiz");
 
-        // Auto-move progress box
         moveBox = cutCard(page, R.color.gzh_primary, 0);
         moveBox.setVisibility(View.GONE);
         LinearLayout mt = new LinearLayout(this);
@@ -954,12 +1090,12 @@ public class ShtabLauncherActivity extends Activity {
         addSetupStep("1. Fayllarga ruxsat", stOk ? "Ruxsat berilgan" : "MANAGE_EXTERNAL_STORAGE ruxsati kerak.",
             stOk, "RUXSAT BERISH", this::requestStorageAccess);
 
-        addSetupStep("2. Asl Generals papkasi",
-            baseOk ? basePath : "Terrain.big, Textures.big, W3D.big. Alohida mod tanlansa avtomatik yopiladi.",
+        addSetupStep("2. Asl Generals papkasi (Base_Generals)",
+            baseOk ? basePath : "Ichida Terrain.big / Textures.big bo'lishi shart.",
             baseOk, "TANLASH VA KO'CHIRISH", () -> openPicker(REQ_PICK_BASE));
 
-        addSetupStep("3. Zero Hour yoki alohida mod",
-            zhOk ? zhPath : "INIZH.big bor papka (Zero Hour, IraqWar, ReloadedFire).",
+        addSetupStep("3. Zero Hour papkasi (Game_ZeroHour)",
+            zhOk ? zhPath : "Ichida INIZH.big bo'lishi shart.",
             zhOk, "ZERO HOUR TANLASH", () -> openPicker(REQ_PICK_ZH));
 
         boolean batOk = isBatteryIgnored();
@@ -968,7 +1104,7 @@ public class ShtabLauncherActivity extends Activity {
             batOk, "O'CHIRISH", this::requestBatteryExemption);
 
         boolean notifOk = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
-            || checkSelfPermission("android.permission.POST_NOTIFICATIONS") == android.content.pm.PackageManager.PERMISSION_GRANTED;
+            || checkSelfPermission("android.permission.POST_NOTIFICATIONS") == PackageManager.PERMISSION_GRANTED;
         addSetupStep("5. Bildirishnomalar (ixtiyoriy)",
             notifOk ? "Ruxsat berilgan" : "Android 13+ da yuklash va yangilanish xabarlari uchun.",
             notifOk, "RUXSAT BERISH", () -> {
@@ -985,13 +1121,11 @@ public class ShtabLauncherActivity extends Activity {
                     try {
                         startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                             Uri.parse("package:" + getPackageName())));
-                    } catch (Exception ignored) {
-                        toast("Sozlamalardan ruxsat bering");
-                    }
+                    } catch (Exception ignored) { toast("Sozlamalardan ruxsat bering"); }
                 }
             });
 
-        cutBtn(page, "ALOHIDA MOD (IRAQWAR / RELOADEDFIRE)", R.drawable.ic_gzh_folder, false, 10,
+        cutBtn(page, "ALOHIDA MOD QO'SHISH (IRAQWAR / RELOADEDFIRE)", R.drawable.ic_gzh_folder, false, 10,
             () -> openPicker(REQ_PICK_STANDALONE));
 
         cutBtn(page, "SHTABGA O'TISH", R.drawable.ic_gzh_play, stOk && (zhOk || baseOk), 16, () -> {
@@ -1020,9 +1154,7 @@ public class ShtabLauncherActivity extends Activity {
         dlp.topMargin = dp(4);
         card.addView(d, dlp);
 
-        if (!ok) {
-            cutBtn(card, btnLabel, 0, true, 8, onClick);
-        }
+        if (!ok) cutBtn(card, btnLabel, 0, true, 8, onClick);
     }
 
     // ================================================================ HELPERS
@@ -1034,9 +1166,8 @@ public class ShtabLauncherActivity extends Activity {
     private void requestStorageAccess() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             try {
-                Intent i = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                    Uri.parse("package:" + getPackageName()));
-                startActivity(i);
+                startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                    Uri.parse("package:" + getPackageName())));
             } catch (Exception e) {
                 startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
             }
@@ -1050,50 +1181,113 @@ public class ShtabLauncherActivity extends Activity {
 
     private void requestBatteryExemption() {
         try {
-            Intent i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                Uri.parse("package:" + getPackageName()));
-            startActivity(i);
-        } catch (Exception ignored) {
-            toast("Sozlamalardan batareya tejashni o'chiring");
-        }
+            startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                Uri.parse("package:" + getPackageName())));
+        } catch (Exception ignored) { toast("Sozlamalardan batareya tejashni o'chiring"); }
     }
 
     private void openPicker(int reqCode) {
-        Intent i = new Intent(this, FolderPickerActivity.class);
-        startActivityForResult(i, reqCode);
+        startActivityForResult(new Intent(this, FolderPickerActivity.class), reqCode);
     }
 
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
         if (res != RESULT_OK || data == null) return;
+
+        if (req == REQ_IMPORT_ARCHIVE) {
+            Uri uri = data.getData();
+            if (uri != null) importArchiveAsync(uri);
+            return;
+        }
+
         String picked = data.getStringExtra(FolderPickerActivity.EXTRA_SELECTED_PATH);
         if (TextUtils.isEmpty(picked)) return;
         File src = new File(picked);
         if (!src.isDirectory()) return;
 
-        File root = LauncherConfig.rootDir();
-        if (root == null) return;
-
-        File dst;
-        String key;
+        // Validate folder type so Base_Generals and Game_ZeroHour never get swapped!
         if (req == REQ_PICK_BASE) {
-            dst = new File(root, LauncherConfig.BASE_GENERALS_DIR);
-            key = "generals_path";
+            if (!LauncherConfig.isBaseGeneralsDir(src)) {
+                showInfo("Noto'g'ri papka", "Bu papkada Terrain.big yoki Textures.big topilmadi.\nZero Hour papkasini emas, Asl Generals papkasini tanlang!");
+                return;
+            }
+            moveFolderWithProgress(src, new File(LauncherConfig.rootDir(), LauncherConfig.BASE_GENERALS_DIR), "generals_path", false);
+        } else if (req == REQ_PICK_ZH) {
+            if (!LauncherConfig.isZeroHourDir(src)) {
+                showInfo("Noto'g'ri papka", "Bu papkada INIZH.big topilmadi.\nAsl Generals emas, Zero Hour papkasini tanlang!");
+                return;
+            }
+            moveFolderWithProgress(src, new File(LauncherConfig.rootDir(), LauncherConfig.GAME_ZH_DIR), "zh_path", false);
         } else if (req == REQ_PICK_STANDALONE) {
-            dst = new File(LauncherConfig.standaloneDir(), src.getName());
-            key = "zh_path";
-        } else {
-            dst = new File(root, LauncherConfig.GAME_ZH_DIR);
-            key = "zh_path";
+            // Standalone mods go to Game_Standalone/ WITHOUT overwriting base generals_path or zh_path!
+            moveFolderWithProgress(src, new File(LauncherConfig.standaloneDir(), src.getName()), null, true);
         }
-        moveFolderWithProgress(src, dst, key, req == REQ_PICK_STANDALONE);
+    }
+
+    private void importArchiveAsync(Uri uri) {
+        String name = getDisplayName(uri);
+        if (name == null || name.isEmpty()) name = "imported_mod";
+        String lower = name.toLowerCase();
+        String baseName = name.replaceFirst("\\.(zip|big)$", "");
+        File targetDir = new File(LauncherConfig.modsDir(), baseName);
+        if (!targetDir.exists()) targetDir.mkdirs();
+
+        toast("Import boshlandi: " + name);
+        new Thread(() -> {
+            try (InputStream is = getContentResolver().openInputStream(uri)) {
+                if (is == null) throw new Exception("Faylni ochib bo'lmadi");
+                if (lower.endsWith(".zip")) {
+                    try (ZipInputStream zis = new ZipInputStream(is)) {
+                        ZipEntry e;
+                        byte[] buf = new byte[32 * 1024];
+                        String canonicalTarget = targetDir.getCanonicalPath() + File.separator;
+                        while ((e = zis.getNextEntry()) != null) {
+                            File out = new File(targetDir, e.getName());
+                            if (!out.getCanonicalPath().startsWith(canonicalTarget)) continue;
+                            if (e.isDirectory()) { out.mkdirs(); continue; }
+                            File p = out.getParentFile();
+                            if (p != null && !p.exists()) p.mkdirs();
+                            try (FileOutputStream os = new FileOutputStream(out)) {
+                                int r;
+                                while ((r = zis.read(buf)) > 0) os.write(buf, 0, r);
+                            }
+                        }
+                    }
+                } else if (lower.endsWith(".big")) {
+                    File out = new File(targetDir, name);
+                    try (FileOutputStream os = new FileOutputStream(out)) {
+                        byte[] buf = new byte[32 * 1024];
+                        int r;
+                        while ((r = is.read(buf)) > 0) os.write(buf, 0, r);
+                    }
+                } else {
+                    throw new Exception("Faqat .zip yoki .big fayllar qo'llab-quvvatlanadi");
+                }
+                ui.post(() -> {
+                    toast("✓ Mod qo'shildi: " + baseName);
+                    renderCurrent();
+                });
+            } catch (Exception e) {
+                LogRotator.log("Archive import failed: " + e.getMessage());
+                ui.post(() -> showInfo("Import xatosi", String.valueOf(e.getMessage())));
+            }
+        }).start();
+    }
+
+    private String getDisplayName(Uri uri) {
+        try (Cursor c = getContentResolver().query(uri, null, null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                int idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (idx >= 0) return c.getString(idx);
+            }
+        } catch (Exception ignored) {}
+        return null;
     }
 
     private void moveFolderWithProgress(File src, File dst, String cfgKey, boolean standalone) {
         if (src.getAbsolutePath().equals(dst.getAbsolutePath())) {
-            LauncherConfig.putString(this, cfgKey, dst.getAbsolutePath());
-            if (standalone) LauncherConfig.putString(this, "generals_path", dst.getAbsolutePath());
+            if (cfgKey != null) LauncherConfig.putString(this, cfgKey, dst.getAbsolutePath());
             renderCurrent();
             return;
         }
@@ -1130,11 +1324,10 @@ public class ShtabLauncherActivity extends Activity {
                 }
                 deleteRecursive(src);
                 ui.post(() -> {
-                    LauncherConfig.putString(this, cfgKey, dst.getAbsolutePath());
-                    if (standalone) LauncherConfig.putString(this, "generals_path", dst.getAbsolutePath());
+                    if (cfgKey != null) LauncherConfig.putString(this, cfgKey, dst.getAbsolutePath());
                     if (moveBar != null) moveBar.setProgress(100);
                     if (movePct != null) movePct.setText("100%");
-                    toast("O'yin papkasi asl joyga ko'chirildi!");
+                    toast(standalone ? "Alohida mod qo'shildi!" : "O'yin papkasi asl joyga ko'chirildi!");
                     renderCurrent();
                 });
             } catch (Exception e) {
@@ -1172,16 +1365,12 @@ public class ShtabLauncherActivity extends Activity {
         dataPackStatus = "Avto-o'rnatilmoqda...";
         new Thread(() -> {
             DataPackInstaller.Result r = DataPackInstaller.install(this, new DataPackInstaller.Progress() {
-                @Override public void onChecking() {
-                    ui.post(() -> dataPackStatus = "Tekshirilmoqda...");
-                }
+                @Override public void onChecking() { ui.post(() -> dataPackStatus = "Tekshirilmoqda..."); }
                 @Override public void onDownloading(long bytes, long total) {
                     int pct = total > 0 ? (int) ((bytes * 100L) / total) : 0;
                     ui.post(() -> dataPackStatus = "Yuklanmoqda: " + pct + "%");
                 }
-                @Override public void onInstalling() {
-                    ui.post(() -> dataPackStatus = "O'rnatilmoqda...");
-                }
+                @Override public void onInstalling() { ui.post(() -> dataPackStatus = "O'rnatilmoqda..."); }
             });
             ui.post(() -> {
                 dataPackInstalling = false;
@@ -1203,33 +1392,31 @@ public class ShtabLauncherActivity extends Activity {
         toast("100126_QFE6A tekshirilmoqda...");
         new Thread(() -> {
             DataPackInstaller.Result r = DataPackInstaller.install(this, new DataPackInstaller.Progress() {
-                @Override public void onChecking() {
-                    ui.post(() -> dataPackStatus = "Tekshirilmoqda...");
-                }
+                @Override public void onChecking() { ui.post(() -> dataPackStatus = "Tekshirilmoqda..."); }
                 @Override public void onDownloading(long bytes, long total) {}
                 @Override public void onInstalling() {}
             });
             ui.post(() -> {
                 dataPackInstalling = false;
                 dataPackStatus = r.ok ? (r.version + " (" + r.filesWritten + " ta fayl)") : ("Xato: " + r.error);
-                toast(r.ok ? dataPackStatus : ("Xato: " + r.error));
+                toast(dataPackStatus);
                 renderCurrent();
             });
         }).start();
     }
 
     private void checkUpdate() {
+        JSONObject cfg = LauncherConfig.load(this);
+        String primary = cfg.optString("update_url", LauncherConfig.DEFAULT_UPDATE_URL);
         toast("Yangilanish tekshirilmoqda...");
         new Thread(() -> {
             String msg;
             try {
-                String json = fetchUrl(UPDATE_PRIMARY_URL);
-                JSONObject o = new JSONObject(json);
+                JSONObject o = new JSONObject(fetchUrl(primary));
                 msg = "Server versiyasi: " + o.optString("version", "?") + "\n" + o.optString("notes", "");
             } catch (Exception e1) {
                 try {
-                    String json = fetchUrl(UPDATE_FALLBACK_URL);
-                    JSONObject o = new JSONObject(json);
+                    JSONObject o = new JSONObject(fetchUrl(UPDATE_FALLBACK_URL));
                     msg = "GitHub versiyasi: " + o.optString("tag_name", "?");
                 } catch (Exception e2) {
                     msg = "Tekshirib bo'lmadi: internetni tekshiring.";

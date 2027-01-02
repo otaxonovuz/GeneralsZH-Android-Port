@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Environment;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
@@ -11,6 +12,8 @@ import java.io.File;
 import java.io.FileReader;
 import java.io.FileWriter;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Single JSON config inside /storage/emulated/0/Generals/launcher_config.json
@@ -28,6 +31,7 @@ final class LauncherConfig {
     static final String DATA_ZH_DIR = "ZeroHour_Data";
     static final String LOGS_DIR = "Logs";
     static final String VPN_PEERS_FILE = "vpn_peers.txt";
+    static final String DEFAULT_UPDATE_URL = "https://otaxonov.uz/apies/generals/update.json";
 
     private LauncherConfig() {}
 
@@ -73,7 +77,6 @@ final class LauncherConfig {
         return root != null ? new File(root, VPN_PEERS_FILE) : null;
     }
 
-    /** Creates the clean Generals/ folder layout and .nomedia automatically. */
     static void ensureLayout() {
         File root = rootDir();
         if (root == null) return;
@@ -104,7 +107,6 @@ final class LauncherConfig {
                 obj = new JSONObject(sb.toString());
             } catch (Exception ignored) {}
         }
-        // Migrate/sync from existing SharedPreferences so old installs keep working.
         SharedPreferences prefs = ctx.getSharedPreferences(LocaleHelper.PREFS_NAME, Context.MODE_PRIVATE);
         try {
             if (!obj.has("generals_path")) {
@@ -129,7 +131,18 @@ final class LauncherConfig {
             if (!obj.has("theme")) {
                 obj.put("theme", ThemeHelper.getMode(ctx));
             }
-            if (!obj.has("active_mod")) obj.put("active_mod", "");
+            if (!obj.has("skip_intro")) {
+                obj.put("skip_intro", true);
+            }
+            if (!obj.has("logs_enabled")) {
+                obj.put("logs_enabled", true);
+            }
+            if (!obj.has("update_url")) {
+                obj.put("update_url", DEFAULT_UPDATE_URL);
+            }
+            if (!obj.has("active_mods")) {
+                obj.put("active_mods", new JSONArray());
+            }
             if (!obj.has("vpn_ip")) obj.put("vpn_ip", "");
         } catch (Exception ignored) {}
         return obj;
@@ -143,7 +156,6 @@ final class LauncherConfig {
                 fw.write(obj.toString(2));
             } catch (Exception ignored) {}
         }
-        // Mirror core settings back to SharedPreferences used by GeneralsZHActivity / SetupActivity.
         SharedPreferences.Editor ed = ctx.getSharedPreferences(LocaleHelper.PREFS_NAME, Context.MODE_PRIVATE).edit();
         String gen = obj.optString("generals_path", "");
         String zh = obj.optString("zh_path", "");
@@ -156,6 +168,7 @@ final class LauncherConfig {
             ed.putString(SetupActivity.PREF_GAME_PATH, zh);
         }
         ed.putString(SetupActivity.PREF_GAME, game);
+        ed.putBoolean(SetupActivity.PREF_SKIP_INTRO, obj.optBoolean("skip_intro", true));
         ed.apply();
 
         String appLang = obj.optString("app_lang", "uz");
@@ -180,11 +193,48 @@ final class LauncherConfig {
         save(ctx, obj);
     }
 
+    static void putBoolean(Context ctx, String key, boolean value) {
+        JSONObject obj = load(ctx);
+        try { obj.put(key, value); } catch (Exception ignored) {}
+        save(ctx, obj);
+    }
+
+    static List<String> getActiveMods(Context ctx) {
+        List<String> out = new ArrayList<>();
+        JSONObject obj = load(ctx);
+        JSONArray arr = obj.optJSONArray("active_mods");
+        if (arr != null) {
+            for (int i = 0; i < arr.length(); i++) {
+                String s = arr.optString(i, "");
+                if (!s.isEmpty() && !out.contains(s)) out.add(s);
+            }
+        }
+        return out;
+    }
+
+    static void setActiveMods(Context ctx, List<String> mods) {
+        JSONObject obj = load(ctx);
+        JSONArray arr = new JSONArray();
+        for (String m : mods) arr.put(m);
+        try { obj.put("active_mods", arr); } catch (Exception ignored) {}
+        save(ctx, obj);
+    }
+
     static File findLegacyModsDir(String zhPath) {
         if (zhPath != null && !zhPath.isEmpty()) {
             File m = new File(zhPath, "mods");
             if (m.isDirectory()) return m;
         }
         return null;
+    }
+
+    static boolean isBaseGeneralsDir(File dir) {
+        if (dir == null || !dir.isDirectory()) return false;
+        return new File(dir, "Terrain.big").isFile() || new File(dir, "Textures.big").isFile();
+    }
+
+    static boolean isZeroHourDir(File dir) {
+        if (dir == null || !dir.isDirectory()) return false;
+        return new File(dir, "INIZH.big").isFile();
     }
 }
