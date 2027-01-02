@@ -32,12 +32,12 @@ final class OptionsIniHelper {
         File ext = Environment.getExternalStorageDirectory();
         if (ext == null) return null;
         String[] candidates = zeroHour ? new String[] {
-            "Generals/Command and Conquer Generals Zero Hour Data/Options.ini",
             "Generals/Data/ZeroHour_Data/Options.ini",
+            "Generals/Command and Conquer Generals Zero Hour Data/Options.ini",
             "Command and Conquer Generals Zero Hour Data/Options.ini"
         } : new String[] {
-            "Generals/Command and Conquer Generals Data/Options.ini",
             "Generals/Data/Generals_Data/Options.ini",
+            "Generals/Command and Conquer Generals Data/Options.ini",
             "Command and Conquer Generals Data/Options.ini"
         };
         for (String rel : candidates) {

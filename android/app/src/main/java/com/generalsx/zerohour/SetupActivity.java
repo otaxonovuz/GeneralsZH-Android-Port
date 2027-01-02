@@ -119,7 +119,7 @@ public class SetupActivity extends Activity {
     static File userDataDir(android.content.Context ctx) {
         if (isGeneralsSelected(ctx)) {
             return new File(Environment.getExternalStorageDirectory(),
-                "Generals/Command and Conquer Generals Data");
+                "Generals/Data/Generals_Data");
         }
         return DataPackInstaller.userDataDir();
     }

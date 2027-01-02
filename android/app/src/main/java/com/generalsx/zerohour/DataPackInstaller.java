@@ -125,7 +125,7 @@ final class DataPackInstaller {
     /** Where the engine looks: BuildUserDataPathFromRegistry's Android branch. */
     static File userDataDir() {
         return new File(android.os.Environment.getExternalStorageDirectory(),
-            "Generals/Command and Conquer Generals Zero Hour Data");
+            "Generals/Data/ZeroHour_Data");
     }
 
     static File communityPatchFile() {

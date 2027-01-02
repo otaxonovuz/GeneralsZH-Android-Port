@@ -89,10 +89,10 @@
 // window title, the log banner and the user-data leaf under the shared "Generals" folder.
 #if RTS_ZEROHOUR
 #define GX_GAME_TITLE "Command & Conquer Generals: Zero Hour"
-#define GX_USERDATA_LEAF "Command and Conquer Generals Zero Hour Data"
+#define GX_USERDATA_LEAF "Data/ZeroHour_Data"
 #else
 #define GX_GAME_TITLE "Command & Conquer Generals"
-#define GX_USERDATA_LEAF "Command and Conquer Generals Data"
+#define GX_USERDATA_LEAF "Data/Generals_Data"
 #endif
 
 // DXVK WSI
@@ -726,7 +726,7 @@ int main(int argc, char* argv[])
 			// now live -- laid out exactly like the reference (Windows)
 			// platform's Documents folder: a shared "Generals" directory
 			// holding one leaf per game ("Command and Conquer Generals Zero
-			// Hour Data" and "Command and Conquer Generals Data", the two
+			// Hour Data" and "Data/Generals_Data", the two
 			// games' own Documents leaf names).
 			// This is exactly why players have been unable to add custom
 			// maps at all until now (issue #9 comments). Needs
@@ -742,7 +742,7 @@ int main(int argc, char* argv[])
 				"/storage/emulated/%d/Generals", userId);
 			if (rootLen > 0 && (size_t)rootLen < sizeof(generalsRoot)) {
 				// GeneralsX @build Android port 04/10/2026 Each game its own leaf, as on Windows:
-				// the base game's "Command and Conquer Generals Data" was created here as a
+				// the base game's "Data/Generals_Data" was created here as a
 				// reserved sibling while only Zero Hour was built; now it is the base game's.
 				char userDataDir[400];
 				int len = snprintf(userDataDir, sizeof(userDataDir), "%s/" GX_USERDATA_LEAF, generalsRoot);
